@@ -3,6 +3,8 @@
 import { Plus, Eye, X, ChevronLeft, ChevronRight, GripVertical, Save } from "lucide-react";
 import { useState } from "react";
 
+import { MediaPicker, type GalleryAlbum } from "./media-picker";
+
 interface Slide {
   imageUrl?: string;
   imageData?: string;
@@ -14,15 +16,44 @@ interface Slide {
 interface Props {
   presentationId: string;
   initialSlides: Slide[];
+  gallery: GalleryAlbum[];
 }
 
-export function SlideGrid({ presentationId, initialSlides }: Props) {
+export function SlideGrid({ presentationId, initialSlides, gallery }: Props) {
   const [slides, setSlides] = useState(initialSlides);
   const [uploading, setUploading] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [reorderMode, setReorderMode] = useState(false);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const handleAddFromGallery = async (urls: string[]) => {
+    if (urls.length === 0) return;
+    setUploading(true);
+    try {
+      const response = await fetch(`/api/presentations/${presentationId}/slides`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slides: urls.map((imageUrl, i) => ({ imageUrl, order: slides.length + i + 1 })),
+        }),
+      });
+      if (!response.ok) {
+        alert("Failed to add slides");
+        return;
+      }
+      const data = await response.json();
+      setSlides(data.slides || []);
+      setPickerOpen(false);
+      window.location.reload();
+    } catch (error) {
+      console.error("Error adding slides:", error);
+      alert("Error adding slides");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const handleAddSlide = async () => {
     // Create file input
@@ -237,7 +268,7 @@ export function SlideGrid({ presentationId, initialSlides }: Props) {
         {/* Add Slide Button */}
         {!reorderMode && (
           <button
-            onClick={handleAddSlide}
+            onClick={() => setPickerOpen(true)}
             disabled={uploading}
             className="flex h-64 flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-gray-300 bg-white text-gray-600 transition-colors hover:border-blue-500 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50"
           >
@@ -250,6 +281,18 @@ export function SlideGrid({ presentationId, initialSlides }: Props) {
           </button>
         )}
       </div>
+
+      <MediaPicker
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        gallery={gallery}
+        adding={uploading}
+        onAdd={handleAddFromGallery}
+        onUploadFromComputer={() => {
+          setPickerOpen(false);
+          handleAddSlide();
+        }}
+      />
 
       {/* Preview Modal */}
       {previewMode && slides.length > 0 && (

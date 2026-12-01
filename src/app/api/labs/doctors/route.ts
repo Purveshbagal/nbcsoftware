@@ -6,7 +6,7 @@ import DoctorModel from "@/models/Doctor";
 import { generateDoctorUinId } from "@/utils/doctorUinGenerator";
 
 const LIST_FIELDS =
-  "doctorCode uinId prefix name hospitalName hospitalAddress speciality qualification registrationNumber category contactNo email city pincode clinicAddress gender location bankDetails zone assignedEmployees approvalStatus";
+  "doctorCode uinId prefix name hospitalName hospitalAddress speciality qualification registrationNumber category contactNo email district taluka village city pincode clinicAddress gender location bankDetails zone assignedEmployees approvalStatus";
 
 const WRITABLE = [
   "prefix",
@@ -28,6 +28,9 @@ const WRITABLE = [
   "documents",
 ] as const;
 
+/** The area an "Ex Station" day covers in the punch-in doctor picker. */
+const EX_STATION_AREA = "Ahilyanagar";
+
 function escapeRegex(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -42,7 +45,8 @@ export async function GET(request: Request) {
   if (auth.error) return auth.error;
   const { employee } = auth;
 
-  const search = new URL(request.url).searchParams.get("q")?.trim();
+  const params = new URL(request.url).searchParams;
+  const search = params.get("q")?.trim();
   const scope: Record<string, unknown>[] = [{ assignedEmployees: employee.name }];
   if (employee.zone) scope.push({ zone: employee.zone });
 
@@ -52,11 +56,23 @@ export async function GET(request: Request) {
     // Only show approved doctors or doctors without approval status (for backward compatibility)
     approvalStatus: { $in: ["approved", "", null] }
   };
+  const and: Record<string, unknown>[] = [];
   if (search) {
     const pattern = { $regex: escapeRegex(search), $options: "i" };
     // Search by name, hospital, city, or UIN ID
-    query.$and = [{ $or: [{ name: pattern }, { hospitalName: pattern }, { city: pattern }, { uinId: pattern }] }];
+    and.push({ $or: [{ name: pattern }, { hospitalName: pattern }, { city: pattern }, { uinId: pattern }] });
   }
+  // Punch-in doctor picker: `?workPlan=outstation&place=Shirdi` → doctors whose
+  // address city/taluka/village is that place; `?workPlan=in-city` (Ex Station)
+  // → doctors whose district/taluka/village/city is the ex-station area.
+  const workPlan = params.get("workPlan");
+  const place = workPlan === "in-city" ? EX_STATION_AREA : workPlan === "outstation" ? params.get("place")?.trim() : "";
+  if (place) {
+    const exact = { $regex: `^\\s*${escapeRegex(place)}\\s*$`, $options: "i" };
+    const fields = workPlan === "in-city" ? ["district", "taluka", "village", "city"] : ["city", "taluka", "village"];
+    and.push({ $or: fields.map((f) => ({ [f]: exact })) });
+  }
+  if (and.length) query.$and = and;
 
   const items = await DoctorModel.find(query).select(LIST_FIELDS).sort({ name: 1 }).limit(500).lean();
   return NextResponse.json({ items });

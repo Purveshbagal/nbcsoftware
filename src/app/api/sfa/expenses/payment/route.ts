@@ -1,13 +1,19 @@
+import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 
 import { requireAdmin } from "@/lib/sfa-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
+import { PAYABLE_EXPENSE_FILTER, remainingOf, round2 } from "@/lib/expense-balance";
 import ExpenseModel from "@/models/Expense";
 
 /**
  * POST /api/sfa/expenses/payment
- * Process payment for multiple expenses
+ * Body: { employeeId, amount }
+ *
+ * Pays `amount` against the employee's unpaid expenses, oldest first. An expense
+ * is marked "paid" only once fully covered; a part-paid one stays "pending" and
+ * keeps the unpaid remainder visible in Pending Expense.
  */
 export async function POST(request: Request) {
   const auth = await requireAdmin(request);
@@ -18,44 +24,66 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
-  const { expenseIds, amount } = body;
+  const employeeId = typeof body.employeeId === "string" ? body.employeeId : "";
+  const amount = round2(Number(body.amount));
 
-  if (!expenseIds || !Array.isArray(expenseIds) || expenseIds.length === 0) {
-    return NextResponse.json({ error: "Expense IDs are required" }, { status: 400 });
+  if (!mongoose.isValidObjectId(employeeId)) {
+    return NextResponse.json({ error: "Employee is required" }, { status: 400 });
   }
-
-  if (!amount || Number(amount) <= 0) {
+  if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "Valid amount is required" }, { status: 400 });
   }
 
   await connectToDatabase();
 
   try {
-    // Update all specified expenses to paid status
-    const result = await ExpenseModel.updateMany(
-      { _id: { $in: expenseIds }, paymentStatus: "pending" },
-      {
-        $set: {
-          paymentStatus: "paid",
-          paidAmount: Number(amount) / expenseIds.length, // Split amount evenly
-          paidAt: new Date(),
-          paidBy: {
-            username: auth.session.username,
-            name: auth.session.name,
-          },
-        },
-      }
-    );
+    const expenses = await ExpenseModel.find({ ...PAYABLE_EXPENSE_FILTER, employeeId }).sort({
+      expenseDate: 1,
+      createdAt: 1,
+    });
+
+    const unpaid = expenses.filter((exp) => remainingOf(exp) > 0);
+    const totalDue = round2(unpaid.reduce((sum, exp) => sum + remainingOf(exp), 0));
+
+    if (totalDue <= 0) {
+      return NextResponse.json({ error: "Nothing is pending for this employee" }, { status: 400 });
+    }
+    if (amount > totalDue) {
+      return NextResponse.json(
+        { error: `Payment amount cannot exceed pending amount ₹${totalDue}` },
+        { status: 400 }
+      );
+    }
+
+    const paidAt = new Date();
+    const paidBy = { username: auth.session.username, name: auth.session.name };
+    let left = amount;
+    let updated = 0;
+
+    for (const exp of unpaid) {
+      if (left <= 0) break;
+      const share = round2(Math.min(left, remainingOf(exp)));
+      left = round2(left - share);
+
+      exp.payments.push({ amount: share, paidAt, paidBy });
+      exp.paidAmount = round2((exp.paidAmount ?? 0) + share);
+      exp.paidAt = paidAt;
+      exp.paidBy = paidBy;
+      exp.paymentStatus = remainingOf(exp) > 0 ? "pending" : "paid";
+      await exp.save();
+      updated += 1;
+    }
 
     return NextResponse.json({
       success: true,
-      updatedCount: result.modifiedCount,
-      message: `Payment processed for ${result.modifiedCount} expenses`,
+      updatedCount: updated,
+      pendingAmount: round2(totalDue - amount),
+      message: `Payment of ₹${amount} processed`,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error processing payment:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to process payment" },
+      { error: error instanceof Error ? error.message : "Failed to process payment" },
       { status: 500 }
     );
   }

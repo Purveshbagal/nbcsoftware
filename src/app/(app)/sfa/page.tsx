@@ -131,9 +131,20 @@ export default async function FieldForceDashboard() {
     VisitModel.countDocuments({ visitDate: todayKey }),
     VisitModel.countDocuments({ status: "closed", visitDate: todayKey }),
     VisitModel.countDocuments({ status: "closed", visitDate: { $gte: monthStart } }),
-    ExpenseModel.aggregate<{ _id: string; total: number }>([
+    ExpenseModel.aggregate<{ _id: null; total: number; paid: number }>([
       { $match: { expenseDate: { $gte: monthStartDate } } },
-      { $group: { _id: "$paymentStatus", total: { $sum: { $ifNull: ["$totalAmount", 0] } } } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $ifNull: ["$totalAmount", 0] } },
+          // Part-payments count for what was actually paid, never more than the total.
+          paid: {
+            $sum: {
+              $min: [{ $ifNull: ["$paidAmount", 0] }, { $ifNull: ["$totalAmount", 0] }],
+            },
+          },
+        },
+      },
     ]),
     ExpenseRequestModel.countDocuments({ status: "pending" }),
     LeaveRequestModel.countDocuments({ status: "pending" }),
@@ -195,11 +206,9 @@ export default async function FieldForceDashboard() {
       >(),
   ]);
 
-  const expensePaid = monthExpense.find((r) => r._id === "paid")?.total ?? 0;
-  const expensePending = monthExpense
-    .filter((r) => r._id !== "paid")
-    .reduce((sum, r) => sum + r.total, 0);
-  const expenseTotal = expensePaid + expensePending;
+  const expenseTotal = monthExpense[0]?.total ?? 0;
+  const expensePaid = monthExpense[0]?.paid ?? 0;
+  const expensePending = Math.max(0, expenseTotal - expensePaid);
 
   const attendancePercent =
     totalEmployees > 0 ? Math.round((punchedInToday / totalEmployees) * 100) : 0;

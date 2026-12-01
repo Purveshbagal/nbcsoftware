@@ -47,8 +47,20 @@ export const doctorCrud: CrudOptions = {
   },
 };
 
+/** Joins first, middle and last name into the single `name` the rest of the app uses. */
+export function composeFullName(body: Record<string, unknown>) {
+  return ["firstName", "middleName", "lastName"]
+    .map((key) => String(body[key] ?? "").trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
 export const employeeCrud: CrudOptions = {
   label: "Employee",
+  prepare: (body) => {
+    const full = composeFullName(body);
+    return full ? { ...body, name: full } : body;
+  },
   required: ["name"],
   sort: { createdAt: -1 },
   searchFields: ["name", "code", "email", "contactNo", "city"],
@@ -56,6 +68,9 @@ export const employeeCrud: CrudOptions = {
   fields: {
     code: "string",
     name: "string",
+    firstName: "string",
+    middleName: "string",
+    lastName: "string",
     email: "string",
     contactNo: "string",
     workType: "string",

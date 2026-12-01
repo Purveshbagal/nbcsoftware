@@ -3,7 +3,11 @@ import mongoose, { Schema, type InferSchemaType } from "mongoose";
 const employeeSchema = new Schema(
   {
     code: { type: String, trim: true },
+    /** Full name, composed from first/middle/last. Everything else reads this. */
     name: { type: String, required: true, trim: true },
+    firstName: { type: String, trim: true },
+    middleName: { type: String, trim: true },
+    lastName: { type: String, trim: true },
     email: { type: String, trim: true, lowercase: true },
     contactNo: { type: String, trim: true },
     workType: { type: String, trim: true },

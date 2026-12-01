@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { Navigation } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
+import { remainingOf, round2 } from "@/lib/expense-balance";
 import {
   Select,
   SelectContent,
@@ -30,41 +31,61 @@ type Expense = {
   workPlanAllowance: number;
   requestedExpenses: number;
   totalAmount: number;
+  paidAmount: number;
   paymentStatus: string;
 };
+
+type EmployeeGroup = {
+  employeeName: string;
+  zone: string;
+  division: string;
+  designation: string;
+  /** Only the expenses with money still owed. */
+  expenses: Expense[];
+  totalAmount: number;
+};
+
+function inr(value: number) {
+  return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 export default function PendingExpenseClient({ expenses }: { expenses: Expense[] }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterWorkPlan, setFilterWorkPlan] = useState<string>("all");
 
-  // Filter expenses
-  const filteredExpenses = expenses.filter((exp) => {
-    const matchesSearch = exp.employeeName.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesWorkPlan = filterWorkPlan === "all" || exp.workPlan === filterWorkPlan;
-    return matchesSearch && matchesWorkPlan;
-  });
+  // Search applies to employees; the work plan filter applies to their expenses.
+  const searchedExpenses = expenses.filter((exp) =>
+    exp.employeeName.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+  const filteredExpenses = searchedExpenses.filter(
+    (exp) => remainingOf(exp) > 0 && (filterWorkPlan === "all" || exp.workPlan === filterWorkPlan)
+  );
 
-  // Group by employee
-  const groupedByEmployee = filteredExpenses.reduce((acc, exp) => {
-    if (!acc[exp.employeeId]) {
-      acc[exp.employeeId] = {
-        employeeName: exp.employeeName,
-        zone: exp.zone,
-        division: exp.division,
-        designation: exp.designation,
-        expenses: [],
-        totalAmount: 0,
-      };
-    }
-    acc[exp.employeeId].expenses.push(exp);
-    acc[exp.employeeId].totalAmount += exp.totalAmount;
-    return acc;
-  }, {} as Record<string, { employeeName: string; zone: string; division: string; designation: string; expenses: Expense[]; totalAmount: number }>);
+  // Group by employee. Every employee with expenses stays listed, even when fully paid.
+  const groupedByEmployee: Record<string, EmployeeGroup> = {};
+  for (const exp of searchedExpenses) {
+    groupedByEmployee[exp.employeeId] ??= {
+      employeeName: exp.employeeName,
+      zone: exp.zone,
+      division: exp.division,
+      designation: exp.designation,
+      expenses: [],
+      totalAmount: 0,
+    };
+  }
+  for (const exp of filteredExpenses) {
+    const group = groupedByEmployee[exp.employeeId];
+    group.expenses.push(exp);
+    group.totalAmount = round2(group.totalAmount + remainingOf(exp));
+  }
+  const employeeEntries = Object.entries(groupedByEmployee).sort(
+    ([, a], [, b]) => b.totalAmount - a.totalAmount || a.employeeName.localeCompare(b.employeeName)
+  );
 
   const getWorkPlanLabel = (workPlan: string) => {
     const labels: Record<string, string> = {
       headquarter: "Headquarter",
-      "in-city": "In City",
+      "in-city": "Ex Station",
       outstation: "Outstation",
     };
     return labels[workPlan] || workPlan;
@@ -79,9 +100,8 @@ export default function PendingExpenseClient({ expenses }: { expenses: Expense[]
     return labels[mode] || mode;
   };
 
-  const totalPending = Object.values(groupedByEmployee).reduce(
-    (sum, emp) => sum + emp.totalAmount,
-    0
+  const totalPending = round2(
+    Object.values(groupedByEmployee).reduce((sum, emp) => sum + emp.totalAmount, 0)
   );
 
   return (
@@ -102,7 +122,7 @@ export default function PendingExpenseClient({ expenses }: { expenses: Expense[]
         </div>
         <div className="rounded-lg border bg-green-50 p-4">
           <p className="text-green-700 text-sm">Total Pending Amount</p>
-          <p className="text-2xl font-bold text-green-700">₹{totalPending.toFixed(2)}</p>
+          <p className="text-2xl font-bold text-green-700">{inr(totalPending)}</p>
         </div>
       </div>
 
@@ -123,7 +143,7 @@ export default function PendingExpenseClient({ expenses }: { expenses: Expense[]
             <SelectContent>
               <SelectItem value="all">All Work Plans</SelectItem>
               <SelectItem value="headquarter">Headquarter</SelectItem>
-              <SelectItem value="in-city">In City</SelectItem>
+              <SelectItem value="in-city">Ex Station</SelectItem>
               <SelectItem value="outstation">Outstation</SelectItem>
             </SelectContent>
           </Select>
@@ -132,10 +152,10 @@ export default function PendingExpenseClient({ expenses }: { expenses: Expense[]
 
       {/* Grouped Expenses */}
       <div className="space-y-4">
-        {Object.keys(groupedByEmployee).length === 0 ? (
-          <p className="text-muted-foreground text-center py-8">No pending expenses found</p>
+        {employeeEntries.length === 0 ? (
+          <p className="text-muted-foreground text-center py-8">No employees found</p>
         ) : (
-          Object.entries(groupedByEmployee).map(([employeeId, data]) => (
+          employeeEntries.map(([employeeId, data]) => (
             <div key={employeeId} className="rounded-lg border p-4">
               {/* Employee Header */}
               <div className="mb-4 flex items-center justify-between border-b pb-3">
@@ -149,12 +169,25 @@ export default function PendingExpenseClient({ expenses }: { expenses: Expense[]
                 </div>
                 <div className="text-right">
                   <p className="text-muted-foreground text-sm">Total Pending</p>
-                  <p className="text-2xl font-bold text-green-600">₹{data.totalAmount.toFixed(2)}</p>
+                  <p
+                    className={
+                      data.totalAmount > 0
+                        ? "text-2xl font-bold text-amber-600"
+                        : "text-2xl font-bold text-green-600"
+                    }
+                  >
+                    {inr(data.totalAmount)}
+                  </p>
                 </div>
               </div>
 
               {/* Employee's Expenses */}
               <div className="space-y-2">
+                {data.expenses.length === 0 && (
+                  <p className="text-muted-foreground py-2 text-center text-sm">
+                    No pending expenses — all paid
+                  </p>
+                )}
                 {data.expenses.map((expense) => (
                   <div
                     key={expense._id}
@@ -197,7 +230,12 @@ export default function PendingExpenseClient({ expenses }: { expenses: Expense[]
                       </div>
 
                       <div className="text-right">
-                        <p className="font-semibold">₹{expense.totalAmount}</p>
+                        <p className="font-semibold">{inr(remainingOf(expense))}</p>
+                        {expense.paidAmount > 0 && (
+                          <p className="text-muted-foreground text-xs">
+                            Paid {inr(expense.paidAmount)} of {inr(expense.totalAmount)}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

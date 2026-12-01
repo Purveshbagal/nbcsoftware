@@ -63,15 +63,23 @@ export function computeAmounts(
   return { travelAllowance, workPlanAllowance };
 }
 
-/** A configured route between two talukas, in either direction. */
-export async function findRoute(fromTaluka: string, toTaluka: string) {
+/** A route the admin created for this employee between two talukas, in either direction. */
+export async function findRoute(employeeId: string, fromTaluka: string, toTaluka: string) {
   return ExpenseRouteModel.findOne({
+    employeeId,
     isActive: true,
     $or: [
       { fromTaluka, toTaluka },
       { fromTaluka: toTaluka, toTaluka: fromTaluka },
     ],
   }).lean<{ _id: unknown; distanceKm: number } | null>();
+}
+
+/** An outstation plan must use one of the routes assigned to this employee. */
+export async function checkAssignedRoute(employeeId: string, plan: Plan) {
+  if (plan.workPlan !== "outstation" || !plan.fromTaluka || !plan.toTaluka) return null;
+  const route = await findRoute(employeeId, plan.fromTaluka, plan.toTaluka);
+  return route ? null : "This route is not assigned to you. Ask your admin to create it.";
 }
 
 export type Plan = {
@@ -109,7 +117,7 @@ export function readPlan(body: Record<string, unknown> | null): { plan: Plan } |
 /** Short label stored on the attendance row. */
 export function planLabel(plan: Plan) {
   if (plan.workPlan === "outstation") return `${plan.fromTaluka} → ${plan.toTaluka}`;
-  return plan.workPlan === "in-city" ? "In city" : "Head quarter";
+  return plan.workPlan === "in-city" ? "Ex Station" : "Head quarter";
 }
 
 /** Create or replace the day's work-plan expense (one per employee per day). */
@@ -127,7 +135,7 @@ export async function saveWorkPlan(args: {
   let fromDistrict = "";
   let toDistrict = "";
   if (plan.workPlan === "outstation" && plan.fromTaluka && plan.toTaluka) {
-    route = await findRoute(plan.fromTaluka, plan.toTaluka);
+    route = await findRoute(employee.employeeId, plan.fromTaluka, plan.toTaluka);
     const [from, to] = await Promise.all([
       MasterItemModel.findOne({ type: "taluka", name: plan.fromTaluka }).select("parent").lean<{ parent?: string }>(),
       MasterItemModel.findOne({ type: "taluka", name: plan.toTaluka }).select("parent").lean<{ parent?: string }>(),

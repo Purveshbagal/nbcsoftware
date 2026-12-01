@@ -1,6 +1,6 @@
 "use client";
 
-import { MoreVertical, Eye, Edit, Trash2, FileText } from "lucide-react";
+import { MoreVertical, Eye, Edit, Trash2, FileText, PencilLine } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -12,6 +12,7 @@ interface Presentation {
   division?: string;
   date?: Date | string;
   description?: string;
+  createdByName?: string;
   coverImage?: string;
   slides?: any[];
 }
@@ -43,6 +44,30 @@ export function PresentationCards({ presentations }: Props) {
     }
   };
 
+  const handleRename = async (id: string, title: string) => {
+    setMenuOpen(null);
+    const name = prompt("Rename presentation", title)?.trim();
+    if (!name || name === title) return;
+
+    try {
+      const response = await fetch("/api/presentations", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, title: name }),
+      });
+
+      if (response.ok) {
+        window.location.reload();
+      } else {
+        const data = await response.json().catch(() => null);
+        alert(data?.error || "Failed to rename presentation");
+      }
+    } catch (error) {
+      console.error("Error renaming presentation:", error);
+      alert("Error renaming presentation");
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {presentations.map((presentation) => (
@@ -64,18 +89,25 @@ export function PresentationCards({ presentations }: Props) {
             {menuOpen === presentation._id && (
               <div className="absolute right-0 top-10 w-48 rounded-lg border bg-white shadow-lg">
                 <Link
-                  href={`/presentations/${presentation._id}/slides`}
+                  href={`/presentations/${presentation._id}/play`}
                   className="flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50"
                 >
                   <Eye className="h-4 w-4" />
                   View
                 </Link>
-                <button
-                  onClick={() => alert("Edit functionality - to be implemented")}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50"
+                <Link
+                  href={`/presentations/${presentation._id}/slides`}
+                  className="flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50"
                 >
                   <Edit className="h-4 w-4" />
                   Edit
+                </Link>
+                <button
+                  onClick={() => handleRename(presentation._id, presentation.title)}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50"
+                >
+                  <PencilLine className="h-4 w-4" />
+                  Rename
                 </button>
                 <button
                   onClick={() => handleDelete(presentation._id, presentation.title)}
@@ -148,6 +180,10 @@ export function PresentationCards({ presentations }: Props) {
                       })
                     : "N/A"}
                 </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-medium text-gray-700">Created By :</span>
+                <span className="text-gray-900">{presentation.createdByName || "Admin"}</span>
               </div>
               {presentation.description && (
                 <div className="pt-2">

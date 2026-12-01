@@ -9,6 +9,7 @@ import { toPlainRows, type Column, type Field } from "@/lib/sfa-ui";
 import DoctorModel from "@/models/Doctor";
 import DoctorQualificationModel from "@/models/DoctorQualification";
 import DoctorSpecialityModel, { DEFAULT_SPECIALITIES } from "@/models/DoctorSpeciality";
+import { orderSpecialities } from "@/lib/doctor-specialities";
 
 const doctorCategories = ["Important", "Super Important", "A"];
 
@@ -42,10 +43,11 @@ export default async function DoctorsPage() {
 
   const rows = toPlainRows(docs);
   const qualificationOptions = qualifications.map(({ name }) => name);
-  const specialityOptions = [...new Set([
+  // Most-used specialities first, then the rest A–Z.
+  const specialityOptions = orderSpecialities([
     ...DEFAULT_SPECIALITIES,
     ...specialities.map(({ name }) => name),
-  ])].sort((a, b) => a.localeCompare(b));
+  ]);
 
   const fields: Field[] = [
     // Basic Information (matching mobile-labs exactly)

@@ -23,6 +23,9 @@ class VisitDetailScreen extends StatefulWidget {
 }
 
 class _VisitDetailScreenState extends State<VisitDetailScreen> {
+  /// Options for "Call objective" when closing a visit.
+  static const _callObjectives = ["Thank You Call", "Business Call"];
+
   Map<String, dynamic>? _visit;
   bool _loading = true;
   bool _checkingIn = false;
@@ -166,7 +169,7 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
     // Navigate to Presentations screen
     if (!mounted) return;
     final presentationsShown = await Navigator.of(context).push<List<Map<String, dynamic>>>(
-      MaterialPageRoute(builder: (_) => const PresentationsShownScreen()),
+      MaterialPageRoute(builder: (_) => PresentationsShownScreen(doctorName: str(_visit?["doctor"]))),
     );
 
     if (presentationsShown == null) return; // User cancelled
@@ -186,10 +189,12 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
     final closeDetails = await showDialog<Map<String, String>>(
       context: context,
       builder: (context) {
-        final objective = TextEditingController();
+        String? objective;
+        var objectiveMissing = false;
         final remarks = TextEditingController();
         final extraInfo = TextEditingController();
-        return AlertDialog(
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
           title: const Text("Close Visit"),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -201,7 +206,22 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
                 style: const TextStyle(fontSize: 14),
               ),
               const SizedBox(height: 16),
-              TextField(controller: objective, decoration: const InputDecoration(labelText: "Call objective", border: OutlineInputBorder())),
+              DropdownButtonFormField<String>(
+                value: objective,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: "Call objective *",
+                  border: const OutlineInputBorder(),
+                  errorText: objectiveMissing ? "Please select a call objective" : null,
+                ),
+                items: _callObjectives
+                    .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                    .toList(),
+                onChanged: (v) => setDialogState(() {
+                  objective = v;
+                  objectiveMissing = false;
+                }),
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: remarks,
@@ -221,10 +241,17 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
               child: const Text("Cancel"),
             ),
             ElevatedButton(
-              onPressed: () => Navigator.of(context).pop({"objective": objective.text.trim(), "remarks": remarks.text.trim(), "extraInfo": extraInfo.text.trim()}),
+              onPressed: () {
+                if (objective == null) {
+                  setDialogState(() => objectiveMissing = true);
+                  return;
+                }
+                Navigator.of(context).pop({"objective": objective!, "remarks": remarks.text.trim(), "extraInfo": extraInfo.text.trim()});
+              },
               child: const Text("Close Visit"),
             ),
           ],
+          ),
         );
       },
     );

@@ -6,6 +6,8 @@ import { ArrowLeft, Check, History, IndianRupee, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PeriodFilter } from "@/components/sfa/expense-period-filter";
+import { remainingOf, round2, type ExpensePeriod } from "@/lib/expense-balance";
 import {
   Dialog,
   DialogContent,
@@ -35,6 +37,7 @@ type Expense = {
   paidAmount: number;
   paidAt: string | null;
   paidBy: { username: string; name: string } | null;
+  payments: { amount: number; paidAt: string; paidBy: string }[];
 };
 
 type PendingEmployee = {
@@ -44,7 +47,10 @@ type PendingEmployee = {
   division: string;
   designation: string;
   expenses: Expense[];
+  /** Expenses with money still owed on them. */
+  pendingCount: number;
   pendingAmount: number;
+  paidAmount: number;
 };
 
 type PaymentRecord = {
@@ -66,7 +72,22 @@ function inr(value: number) {
   return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export default function ExpensePaymentClient({ expenses }: { expenses: Expense[] }) {
+type PeriodRange = {
+  period: ExpensePeriod;
+  from: string;
+  to: string;
+  /** ISO bounds: start inclusive, end exclusive. */
+  start: string;
+  end: string;
+};
+
+export default function ExpensePaymentClient({
+  expenses,
+  range,
+}: {
+  expenses: Expense[];
+  range: PeriodRange;
+}) {
   const [searchTerm, setSearchTerm] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dueSearch, setDueSearch] = useState("");
@@ -78,29 +99,43 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
   const history = useMemo(() => {
     const groups = new Map<string, PaymentRecord>();
     for (const exp of expenses) {
-      if (exp.paymentStatus !== "paid" || !exp.paidAt) continue;
-      const key = `${exp.employeeId}|${exp.paidAt}`;
-      const record = groups.get(key) ?? {
-        key,
-        employeeName: exp.employeeName,
-        designation: exp.designation,
-        paidAt: exp.paidAt,
-        paidBy: exp.paidBy?.name || exp.paidBy?.username || "-",
-        count: 0,
-        amount: 0,
-      };
-      record.count += 1;
-      record.amount += exp.paidAmount;
-      groups.set(key, record);
+      // Expenses paid before part-payments were recorded carry a single paidAt/paidAmount.
+      const payments =
+        exp.payments.length > 0
+          ? exp.payments
+          : exp.paidAt && exp.paidAmount > 0
+            ? [
+                {
+                  amount: exp.paidAmount,
+                  paidAt: exp.paidAt,
+                  paidBy: exp.paidBy?.name || exp.paidBy?.username || "-",
+                },
+              ]
+            : [];
+      for (const payment of payments) {
+        if (!payment.paidAt) continue;
+        const key = `${exp.employeeId}|${payment.paidAt}`;
+        const record = groups.get(key) ?? {
+          key,
+          employeeName: exp.employeeName,
+          designation: exp.designation,
+          paidAt: payment.paidAt,
+          paidBy: payment.paidBy,
+          count: 0,
+          amount: 0,
+        };
+        record.count += 1;
+        record.amount = round2(record.amount + payment.amount);
+        groups.set(key, record);
+      }
     }
     return [...groups.values()].sort((a, b) => b.paidAt.localeCompare(a.paidAt));
   }, [expenses]);
 
-  // Employees who still have unpaid expenses.
-  const dueEmployees = useMemo(() => {
+  // Every employee with expenses; fully paid ones stay listed at ₹0 pending.
+  const allEmployees = useMemo(() => {
     const groups = new Map<string, PendingEmployee>();
     for (const exp of expenses) {
-      if (exp.paymentStatus !== "pending") continue;
       const entry = groups.get(exp.employeeId) ?? {
         employeeId: exp.employeeId,
         employeeName: exp.employeeName,
@@ -108,26 +143,39 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
         division: exp.division,
         designation: exp.designation,
         expenses: [],
+        pendingCount: 0,
         pendingAmount: 0,
+        paidAmount: 0,
       };
+      const remaining = remainingOf(exp);
       entry.expenses.push(exp);
-      entry.pendingAmount += exp.totalAmount;
+      if (remaining > 0) entry.pendingCount += 1;
+      entry.pendingAmount = round2(entry.pendingAmount + remaining);
+      entry.paidAmount = round2(entry.paidAmount + Math.min(exp.paidAmount, exp.totalAmount));
       groups.set(exp.employeeId, entry);
     }
-    return [...groups.values()]
-      .filter((emp) => emp.pendingAmount > 0)
-      .sort((a, b) => b.pendingAmount - a.pendingAmount);
+    return [...groups.values()].sort(
+      (a, b) => b.pendingAmount - a.pendingAmount || a.employeeName.localeCompare(b.employeeName)
+    );
   }, [expenses]);
+  const dueEmployees = allEmployees.filter((emp) => emp.pendingAmount > 0);
 
-  const filteredHistory = history.filter((row) =>
+  // The period filter applies to payment history (by payment date) and the period totals.
+  // Pending stays all-time: it is what is owed today, whatever the period.
+  const inPeriod = (iso: string) => iso >= range.start && iso < range.end;
+  const periodHistory = history.filter((row) => inPeriod(new Date(row.paidAt).toISOString()));
+  const periodPaid = round2(periodHistory.reduce((sum, row) => sum + row.amount, 0));
+  const periodExpenses = expenses.filter((exp) => exp.expenseDate && inPeriod(exp.expenseDate));
+  const periodExpenseTotal = round2(periodExpenses.reduce((sum, exp) => sum + exp.totalAmount, 0));
+
+  const filteredHistory = periodHistory.filter((row) =>
     row.employeeName.toLowerCase().includes(searchTerm.toLowerCase())
   );
-  const filteredDue = dueEmployees.filter((emp) =>
+  const filteredDue = allEmployees.filter((emp) =>
     emp.employeeName.toLowerCase().includes(dueSearch.toLowerCase())
   );
 
-  const totalPending = dueEmployees.reduce((sum, emp) => sum + emp.pendingAmount, 0);
-  const totalPaid = history.reduce((sum, row) => sum + row.amount, 0);
+  const totalPending = round2(allEmployees.reduce((sum, emp) => sum + emp.pendingAmount, 0));
 
   const openDialog = () => {
     setSelectedEmployee(null);
@@ -141,7 +189,7 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
   };
 
   const handleConfirmPayment = async () => {
-    if (!selectedEmployee) return;
+    if (!selectedEmployee || selectedEmployee.pendingAmount <= 0) return;
 
     const amount = Number(paymentAmount);
     if (!amount || amount <= 0) {
@@ -160,13 +208,17 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          expenseIds: selectedEmployee.expenses.map((exp) => exp._id),
+          employeeId: selectedEmployee.employeeId,
           amount,
         }),
       });
 
       if (res.ok) {
-        alert(`Payment of ₹${amount} processed successfully`);
+        const left = round2(selectedEmployee.pendingAmount - amount);
+        alert(
+          `Payment of ${inr(amount)} processed successfully` +
+            (left > 0 ? `. Still pending: ${inr(left)}` : "")
+        );
         // Reload to pull the new payment into the history.
         window.location.reload();
       } else {
@@ -196,21 +248,26 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
         </Button>
       </div>
 
+      <div className="mb-6">
+        <PeriodFilter period={range.period} from={range.from} to={range.to} />
+      </div>
+
       {/* Stats */}
       <div className="mb-6 grid gap-4 md:grid-cols-3">
         <div className="rounded-lg border bg-amber-50 p-4">
-          <p className="text-amber-700 text-sm">Pending Payments</p>
+          <p className="text-amber-700 text-sm">Pending Payments (till today)</p>
           <p className="text-2xl font-bold text-amber-700">{inr(totalPending)}</p>
           <p className="text-amber-700/80 mt-1 text-xs">{dueEmployees.length} employees waiting</p>
         </div>
         <div className="rounded-lg border bg-green-50 p-4">
-          <p className="text-green-700 text-sm">Paid Amount</p>
-          <p className="text-2xl font-bold text-green-700">{inr(totalPaid)}</p>
-          <p className="text-green-700/80 mt-1 text-xs">{history.length} payments given</p>
+          <p className="text-green-700 text-sm">Paid in Period</p>
+          <p className="text-2xl font-bold text-green-700">{inr(periodPaid)}</p>
+          <p className="text-green-700/80 mt-1 text-xs">{periodHistory.length} payments given</p>
         </div>
         <div className="rounded-lg border bg-blue-50 p-4">
-          <p className="text-blue-700 text-sm">Total Expenses</p>
-          <p className="text-2xl font-bold text-blue-700">{inr(totalPending + totalPaid)}</p>
+          <p className="text-blue-700 text-sm">Expenses in Period</p>
+          <p className="text-2xl font-bold text-blue-700">{inr(periodExpenseTotal)}</p>
+          <p className="text-blue-700/80 mt-1 text-xs">{periodExpenses.length} expense days</p>
         </div>
       </div>
 
@@ -230,7 +287,11 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
       <div className="space-y-3">
         {filteredHistory.length === 0 ? (
           <p className="text-muted-foreground rounded-lg border border-dashed py-10 text-center">
-            {history.length === 0 ? "No payments given yet" : "No payments found"}
+            {history.length === 0
+              ? "No payments given yet"
+              : periodHistory.length === 0
+                ? "No payments in this period"
+                : "No payments found"}
           </p>
         ) : (
           filteredHistory.map((row) => (
@@ -268,7 +329,7 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
           {!selectedEmployee ? (
             <div className="space-y-3">
               <p className="text-muted-foreground text-sm">
-                Employees whose payment is still pending. Select one to pay.
+                All employees with expenses. Select one with a pending amount to pay.
               </p>
               <div className="relative">
                 <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
@@ -282,7 +343,7 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
               <div className="max-h-80 space-y-2 overflow-y-auto">
                 {filteredDue.length === 0 ? (
                   <p className="text-muted-foreground py-8 text-center text-sm">
-                    {dueEmployees.length === 0 ? "No pending payments" : "No employees found"}
+                    {allEmployees.length === 0 ? "No expenses yet" : "No employees found"}
                   </p>
                 ) : (
                   filteredDue.map((emp) => (
@@ -290,17 +351,27 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
                       key={emp.employeeId}
                       type="button"
                       onClick={() => selectEmployee(emp)}
-                      className="hover:bg-muted flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors"
+                      disabled={emp.pendingAmount <= 0}
+                      className="hover:bg-muted flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
                     >
                       <div className="min-w-0">
                         <p className="truncate font-medium">{emp.employeeName}</p>
                         <p className="text-muted-foreground truncate text-xs">
                           {emp.designation && `${emp.designation} • `}
-                          {emp.expenses.length} pending{" "}
-                          {emp.expenses.length === 1 ? "expense" : "expenses"}
+                          {emp.pendingAmount > 0
+                            ? `${emp.pendingCount} pending ${emp.pendingCount === 1 ? "expense" : "expenses"}`
+                            : "All paid"}
                         </p>
                       </div>
-                      <span className="font-semibold text-amber-600">{inr(emp.pendingAmount)}</span>
+                      <span
+                        className={
+                          emp.pendingAmount > 0
+                            ? "font-semibold text-amber-600"
+                            : "font-semibold text-green-600"
+                        }
+                      >
+                        {inr(emp.pendingAmount)}
+                      </span>
                     </button>
                   ))
                 )}
@@ -314,7 +385,7 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
               </div>
               <div>
                 <p className="text-muted-foreground text-sm">Pending Expenses</p>
-                <p className="font-semibold">{selectedEmployee.expenses.length}</p>
+                <p className="font-semibold">{selectedEmployee.pendingCount}</p>
               </div>
               <div>
                 <p className="text-muted-foreground text-sm">Total Pending Amount</p>
@@ -323,7 +394,9 @@ export default function ExpensePaymentClient({ expenses }: { expenses: Expense[]
                 </p>
               </div>
               <div>
-                <p className="text-muted-foreground mb-2 text-sm">Payment Amount (₹)</p>
+                <p className="text-muted-foreground mb-2 text-sm">
+                  Payment Amount (₹) — the rest stays pending
+                </p>
                 <Input
                   type="number"
                   value={paymentAmount}

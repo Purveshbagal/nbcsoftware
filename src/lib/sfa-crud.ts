@@ -24,6 +24,8 @@ export type CrudOptions = {
   defaults?: Record<string, unknown>;
   /** Human name used in error messages. */
   label: string;
+  /** Adjusts an incoming body before its fields are picked, e.g. to derive a value. */
+  prepare?: (body: Record<string, unknown>) => Record<string, unknown>;
 };
 
 function coerce(kind: FieldKind, raw: unknown) {
@@ -156,7 +158,7 @@ export function itemRoutes(getModel: () => SfaModel, options: CrudOptions) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
-    const update = pickFields(body, options.fields, false);
+    const update = pickFields(options.prepare ? options.prepare(body) : body, options.fields, false);
 
     if (Object.keys(update).length === 0) {
       return NextResponse.json({ error: "Nothing to update" }, { status: 400 });

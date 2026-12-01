@@ -68,8 +68,22 @@ const expenseSchema = new Schema(
       enum: ["pending", "paid"],
       default: "pending",
     },
+    // Sum of `payments`. An expense stays "pending" until this reaches totalAmount.
     paidAmount: { type: Number, default: 0 },
+    // Last time money was put against this expense.
     paidAt: { type: Date },
+    // Every part-payment put against this expense, one entry per "Give Payment".
+    payments: [
+      {
+        _id: false,
+        amount: { type: Number, required: true },
+        paidAt: { type: Date, required: true },
+        paidBy: {
+          username: { type: String, trim: true },
+          name: { type: String, trim: true },
+        },
+      },
+    ],
     paidBy: {
       username: { type: String, trim: true },
       name: { type: String, trim: true },

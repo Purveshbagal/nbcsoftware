@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireEmployee } from "@/lib/labs-auth";
+import { orderSpecialities } from "@/lib/doctor-specialities";
 import MasterItemModel from "@/models/MasterItem";
 
 /** The masters the app fills its dropdowns from. Nothing else is exposed. */
@@ -54,6 +55,15 @@ export async function GET(request: Request) {
     for (const item of items) {
       options[item.type]?.push({ name: item.name, description: item.description, value: item.value });
     }
+  }
+
+  // Doctor specialities: most-used ones first (added if missing), then the rest A–Z.
+  const specialities = options["doctor-speciality"];
+  if (specialities) {
+    const byName = new Map(specialities.map((opt) => [opt.name.toLowerCase(), opt]));
+    options["doctor-speciality"] = orderSpecialities(specialities.map((opt) => opt.name)).map(
+      (name) => byName.get(name.toLowerCase()) ?? { name }
+    );
   }
 
   return NextResponse.json({ options });

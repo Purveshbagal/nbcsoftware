@@ -1,5 +1,4 @@
 import { PageHeader } from "@/components/sfa/page-header";
-import { loadMasterOptions } from "@/lib/master-options";
 import { connectToDatabase } from "@/lib/mongodb";
 import PresentationModel from "@/models/Presentation";
 import { PresentationCards } from "./presentation-cards";
@@ -8,15 +7,9 @@ import { AddPresentationButton } from "./add-presentation-button";
 export default async function PresentationPage() {
   await connectToDatabase();
 
-  const [presentations, masters] = await Promise.all([
-    PresentationModel.find({ isActive: { $ne: false } })
-      .sort({ createdAt: -1 })
-      .lean(),
-    loadMasterOptions(["division"]),
-  ]);
-
-  // Use all divisions from masters
-  const allDivisions = masters.division || [];
+  const presentations = await PresentationModel.find({ isActive: { $ne: false } })
+    .sort({ createdAt: -1 })
+    .lean();
 
   // Convert MongoDB documents to plain objects
   const plainPresentations = presentations.map((p) => ({
@@ -27,6 +20,7 @@ export default async function PresentationPage() {
     division: p.division || "",
     date: p.date ? p.date.toISOString() : "",
     description: p.description || "",
+    createdByName: p.ownerEmployeeId ? p.createdBy?.name || "Employee" : "Admin",
     coverImage: p.coverImage || "",
     slides: (p.slides || []).map((slide: any) => ({
       imageUrl: slide.imageUrl || "",
@@ -42,7 +36,7 @@ export default async function PresentationPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Presentation</h1>
         <div className="flex gap-2">
-          <AddPresentationButton divisions={allDivisions} />
+          <AddPresentationButton />
           <button className="flex items-center gap-2 rounded-md bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">
             <span>▼</span>
             Advance Filters

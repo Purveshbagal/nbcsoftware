@@ -43,6 +43,11 @@ const presentationSchema = new Schema(
     lastViewedAt: { type: Date },
 
     createdBy: { username: String, name: String },
+    /**
+     * Set when an employee made it in the app: only that employee (and admins)
+     * see it. Empty for presentations the admin created, which everyone sees.
+     */
+    ownerEmployeeId: { type: String, trim: true, default: "" },
     updatedBy: { username: String, name: String },
   },
   { timestamps: true }

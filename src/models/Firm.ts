@@ -22,6 +22,9 @@ const firmSchema = new Schema(
     pincode: { type: String, trim: true },
 
     assignedEmployees: { type: [String], default: [] },
+    /** Doctors linked to this chemist / hospital (names, with their ids). */
+    doctors: { type: [String], default: [] },
+    doctorIds: { type: [String], default: [] },
     firstLevelManager: { type: String, trim: true },
     secondLevelManager: { type: String, trim: true },
     thirdLevelManager: { type: String, trim: true },

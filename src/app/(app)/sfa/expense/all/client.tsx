@@ -87,7 +87,7 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
   const getWorkPlanLabel = (workPlan: string) => {
     const labels: Record<string, string> = {
       headquarter: "Headquarter",
-      "in-city": "In City",
+      "in-city": "Ex Station",
       outstation: "Outstation",
     };
     return labels[workPlan] || workPlan;
@@ -123,7 +123,7 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
             <SelectContent>
               <SelectItem value="all">All Work Plans</SelectItem>
               <SelectItem value="headquarter">Headquarter</SelectItem>
-              <SelectItem value="in-city">In City</SelectItem>
+              <SelectItem value="in-city">Ex Station</SelectItem>
               <SelectItem value="outstation">Outstation</SelectItem>
             </SelectContent>
           </Select>

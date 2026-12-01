@@ -10,6 +10,7 @@
     "seed:admin": "node scripts/seed-admin.mjs",
     "seed:products": "node scripts/seed-products.mjs",
     "seed:doctor-masters": "node scripts/seed-doctor-masters.mjs",
+    "renumber:visits": "node scripts/renumber-visits.mjs",
     "test:db": "node scripts/test-db.mjs",
     "migrate:atlas": "node scripts/migrate-local-to-atlas.mjs",
     "prisma:generate": "prisma generate",

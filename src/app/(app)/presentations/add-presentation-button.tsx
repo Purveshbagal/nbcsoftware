@@ -3,25 +3,48 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-interface Props {
-  divisions: string[];
-}
+type DoctorOption = { _id: string; name: string; doctorCode?: string; city?: string };
 
-export function AddPresentationButton({ divisions }: Props) {
+export function AddPresentationButton() {
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState({
     title: "",
-    assigningType: "Employee",
+    assigningType: "Doctor",
     assignedTo: "",
-    division: "",
+    assignedToId: "",
     description: "",
   });
   const [saving, setSaving] = useState(false);
+  const [doctors, setDoctors] = useState<DoctorOption[]>([]);
+  const [loadingDoctors, setLoadingDoctors] = useState(false);
+
+  // Every doctor in the system, loaded when the dialog opens
+  const openModal = async () => {
+    setShowModal(true);
+    setLoadingDoctors(true);
+    try {
+      const res = await fetch("/api/sfa/doctors?limit=10000");
+      const data = await res.json();
+      const items = (data.items || []) as (DoctorOption & { isActive?: boolean })[];
+      setDoctors(
+        items
+          .filter((d) => d.isActive !== false)
+          .sort((a, b) => a.name.localeCompare(b.name))
+      );
+    } catch (error) {
+      console.error("Error loading doctors:", error);
+    } finally {
+      setLoadingDoctors(false);
+    }
+  };
+
+  const doctorLabel = (d: DoctorOption) =>
+    [d.name, d.doctorCode && `(${d.doctorCode})`, d.city && `- ${d.city}`].filter(Boolean).join(" ");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.title || !formData.assignedTo || !formData.division) {
+    if (!formData.title || !formData.assignedTo) {
       alert("Please fill all required fields");
       return;
     }
@@ -54,7 +77,7 @@ export function AddPresentationButton({ divisions }: Props) {
   return (
     <>
       <button
-        onClick={() => setShowModal(true)}
+        onClick={openModal}
         className="flex items-center gap-2 rounded-md bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700"
       >
         Add New <Plus className="h-4 w-4" />
@@ -88,55 +111,35 @@ export function AddPresentationButton({ divisions }: Props) {
                 />
               </div>
 
-              {/* Assigned Type */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700">
-                  Assigned Type <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={formData.assigningType}
-                  onChange={(e) =>
-                    setFormData({ ...formData, assigningType: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                >
-                  <option value="Employee">Employee</option>
-                  <option value="Doctor">Doctor</option>
-                </select>
-              </div>
-
               {/* Assigned To */}
               <div>
                 <label className="block text-sm font-medium text-gray-700">
                   Assigned To <span className="text-red-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  value={formData.assignedTo}
-                  onChange={(e) =>
-                    setFormData({ ...formData, assignedTo: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="Enter employee or doctor name"
-                  required
-                />
-              </div>
-
-              {/* Division */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700">
-                  Division <span className="text-red-500">*</span>
-                </label>
                 <select
-                  value={formData.division}
-                  onChange={(e) => setFormData({ ...formData, division: e.target.value })}
+                  value={formData.assignedToId}
+                  onChange={(e) => {
+                    const doctor = doctors.find((d) => d._id === e.target.value);
+                    setFormData({
+                      ...formData,
+                      assigningType: "Doctor",
+                      assignedToId: doctor?._id ?? "",
+                      assignedTo: doctor?.name ?? "",
+                    });
+                  }}
                   className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                   required
                 >
-                  <option value="">Select Division</option>
-                  {divisions.map((div) => (
-                    <option key={div} value={div}>
-                      {div}
+                  <option value="">
+                    {loadingDoctors
+                      ? "Loading doctors..."
+                      : doctors.length
+                        ? "Select doctor"
+                        : "No doctors added yet"}
+                  </option>
+                  {doctors.map((d) => (
+                    <option key={d._id} value={d._id}>
+                      {doctorLabel(d)}
                     </option>
                   ))}
                 </select>

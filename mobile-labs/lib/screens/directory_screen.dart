@@ -238,6 +238,10 @@ class _AddContactScreenState extends State<AddContactScreen> {
   final _values = <String, String>{};
   Map<String, List<String>> _masters = {};
   bool _saving = false;
+  // Firm form: "Select doctor" — label shown in the picker → doctor id.
+  final Map<String, String> _doctorIdByLabel = {};
+  List<String> _pickedDoctors = [];
+  bool _loadingDoctors = false;
 
   bool get _isDoctor => widget.type == "doctor";
 
@@ -249,6 +253,29 @@ class _AddContactScreenState extends State<AddContactScreen> {
         .then((m) {
       if (mounted) setState(() => _masters = m);
     });
+    if (!_isDoctor) _loadDoctors();
+  }
+
+  Future<void> _loadDoctors() async {
+    setState(() => _loadingDoctors = true);
+    try {
+      final doctors = await ApiClient.instance.list("/doctors");
+      final map = <String, String>{};
+      for (final d in doctors) {
+        final place = [str(d["hospitalName"]), str(d["city"])].where((s) => s.isNotEmpty).join(", ");
+        final base = place.isEmpty ? str(d["name"]) : "${str(d["name"])} · $place";
+        var label = base;
+        for (var n = 2; map.containsKey(label); n++) {
+          label = "$base ($n)";
+        }
+        map[label] = str(d["_id"]);
+      }
+      if (mounted) setState(() => _doctorIdByLabel..clear()..addAll(map));
+    } catch (e) {
+      if (mounted) showError(context, "Could not load doctors: $e");
+    } finally {
+      if (mounted) setState(() => _loadingDoctors = false);
+    }
   }
 
   Widget _text(String key, String label, {bool required = false, TextInputType? keyboard, int lines = 1}) {
@@ -282,7 +309,10 @@ class _AddContactScreenState extends State<AddContactScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      final data = await ApiClient.instance.post(_isDoctor ? "/doctors" : "/firms", _values);
+      final data = await ApiClient.instance.post(_isDoctor ? "/doctors" : "/firms", {
+        ..._values,
+        if (!_isDoctor) "doctorIds": [for (final l in _pickedDoctors) _doctorIdByLabel[l]].whereType<String>().toList(),
+      });
       if (!mounted) return;
       showMessage(context, _isDoctor ? "Doctor added." : "Firm added.");
       Navigator.of(context).pop(data["item"] as Json);
@@ -316,6 +346,20 @@ class _AddContactScreenState extends State<AddContactScreen> {
               _text("name", "Firm name", required: true),
               _pick("firmType", "Type", "firm-type", fallback: const ["Chemist", "Hospital", "Stockist", "Distributor"]),
               _pick("firmCategory", "Category", "firm-category"),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _loadingDoctors
+                    ? const InputDecorator(
+                        decoration: InputDecoration(labelText: "Select doctor"),
+                        child: Text("Loading doctors..."),
+                      )
+                    : MultiPickerField(
+                        label: "Select doctor",
+                        values: _pickedDoctors,
+                        options: _doctorIdByLabel.keys.toList(),
+                        onChanged: (v) => setState(() => _pickedDoctors = v),
+                      ),
+              ),
               _text("contactPerson", "Contact person"),
               _text("contactNo", "Mobile", keyboard: TextInputType.phone),
               _text("email", "Email", keyboard: TextInputType.emailAddress),

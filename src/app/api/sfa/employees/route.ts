@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
 import { collectionRoutes, requireAdmin } from "@/lib/sfa-crud";
-import { employeeCrud } from "@/lib/sfa-entities";
+import { composeFullName, employeeCrud } from "@/lib/sfa-entities";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import EmployeeModel from "@/models/Employee";
@@ -24,9 +24,16 @@ export async function POST(request: Request) {
   }
 
   // Validate required fields
-  if (!body.name || String(body.name).trim() === "") {
-    return NextResponse.json({ error: "name is required" }, { status: 400 });
+  const firstName = String(body.firstName || "").trim();
+  const middleName = String(body.middleName || "").trim();
+  const lastName = String(body.lastName || "").trim();
+  if (!firstName) {
+    return NextResponse.json({ error: "first name is required" }, { status: 400 });
   }
+  if (!lastName) {
+    return NextResponse.json({ error: "last name is required" }, { status: 400 });
+  }
+  const fullName = composeFullName({ firstName, middleName, lastName });
   if (!body.contactNo || String(body.contactNo).trim() === "") {
     return NextResponse.json({ error: "mobile number is required" }, { status: 400 });
   }
@@ -56,7 +63,10 @@ export async function POST(request: Request) {
   // Prepare employee data
   const employeeData: Record<string, unknown> = {
     code: employeeId,
-    name: String(body.name).trim(),
+    name: fullName,
+    firstName,
+    middleName,
+    lastName,
     email: String(body.email || "").trim(),
     contactNo: String(body.contactNo || "").trim(),
     workType: String(body.workType || "").trim(),

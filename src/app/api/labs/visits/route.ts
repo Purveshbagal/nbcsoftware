@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { referenceNumber } from "@/lib/labs-crud";
+import { nextVisitCode } from "@/lib/visit-code";
 import { istDateKey, requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
 import EmployeeModel from "@/models/Employee";
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
   const now = new Date();
 
   const item = await VisitModel.create({
-    visitCode: referenceNumber("VS"),
+    visitCode: await nextVisitCode(),
     visitType,
     doctor: visitType === "doctor" ? subject : "",
     firm: visitType === "firm" ? subject : "",

@@ -24,11 +24,21 @@ type Allowance = {
 
 type Route = {
   _id: string;
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string;
   fromTaluka: string;
   fromDistrict: string;
   toTaluka: string;
   toDistrict: string;
   distanceKm: number;
+};
+
+type Employee = {
+  _id: string;
+  name: string;
+  code: string;
+  designation: string;
 };
 
 type Taluka = {
@@ -53,9 +63,11 @@ export default function ExpenseSettingsClient() {
   // Routes state
   const [routes, setRoutes] = useState<Route[]>([]);
   const [talukas, setTalukas] = useState<Taluka[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoadingRoutes, setIsLoadingRoutes] = useState(false);
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
   const [newRoute, setNewRoute] = useState({
+    employeeId: "",
     fromTaluka: "",
     toTaluka: "",
     distanceKm: "",
@@ -73,18 +85,11 @@ export default function ExpenseSettingsClient() {
       .catch((err) => console.error("Failed to load allowance:", err));
   }, []);
 
-  // Load routes and talukas
-  useEffect(() => {
-    if (activeTab === "routes") {
-      loadRoutes();
-      loadTalukas();
-    }
-  }, [activeTab]);
-
-  const loadRoutes = async () => {
+  const loadRoutes = async (employeeId = newRoute.employeeId) => {
     setIsLoadingRoutes(true);
     try {
-      const res = await fetch("/api/sfa/expense-settings/routes");
+      const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+      const res = await fetch(`/api/sfa/expense-settings/routes${query}`);
       const data = await res.json();
       setRoutes(data.routes || []);
     } catch (err) {
@@ -93,6 +98,19 @@ export default function ExpenseSettingsClient() {
       setIsLoadingRoutes(false);
     }
   };
+
+  const loadEmployees = async () => {
+    try {
+      const res = await fetch("/api/sfa/expense-settings/employees");
+      const data = await res.json();
+      setEmployees(data.employees || []);
+    } catch (err) {
+      console.error("Failed to load employees:", err);
+    }
+  };
+
+  const employeeLabel = (e: Employee) => (e.code ? `${e.name} (${e.code})` : e.name);
+  const selectedEmployee = employees.find((e) => e._id === newRoute.employeeId);
 
   const loadTalukas = async () => {
     try {
@@ -103,6 +121,20 @@ export default function ExpenseSettingsClient() {
       console.error("Failed to load talukas:", err);
     }
   };
+
+  // Load talukas and employees once the routes tab is opened
+  useEffect(() => {
+    if (activeTab === "routes") {
+      loadTalukas();
+      loadEmployees();
+    }
+  }, [activeTab]);
+
+  // Routes follow the employee picked in the form: theirs only, or everyone's when none is picked
+  useEffect(() => {
+    if (activeTab === "routes") loadRoutes(newRoute.employeeId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the tab or employee changes
+  }, [activeTab, newRoute.employeeId]);
 
   const handleSaveAllowance = async () => {
     setIsSavingAllowance(true);
@@ -127,7 +159,7 @@ export default function ExpenseSettingsClient() {
   };
 
   const handleCreateRoute = async () => {
-    if (!newRoute.fromTaluka || !newRoute.toTaluka || !newRoute.distanceKm) {
+    if (!newRoute.employeeId || !newRoute.fromTaluka || !newRoute.toTaluka || !newRoute.distanceKm) {
       alert("Error: All fields are required");
       return;
     }
@@ -138,6 +170,7 @@ export default function ExpenseSettingsClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          employeeId: newRoute.employeeId,
           fromTaluka: newRoute.fromTaluka,
           toTaluka: newRoute.toTaluka,
           distanceKm: Number(newRoute.distanceKm),
@@ -146,7 +179,8 @@ export default function ExpenseSettingsClient() {
 
       if (res.ok) {
         alert("Route created successfully");
-        setNewRoute({ fromTaluka: "", toTaluka: "", distanceKm: "" });
+        // Keep the employee selected so the admin can add their next route straight away
+        setNewRoute({ ...newRoute, fromTaluka: "", toTaluka: "", distanceKm: "" });
         loadRoutes();
       } else {
         const data = await res.json();
@@ -265,7 +299,7 @@ export default function ExpenseSettingsClient() {
                 />
               </div>
               <div>
-                <Label htmlFor="inCityAllowance">In City (₹)</Label>
+                <Label htmlFor="inCityAllowance">Ex Station (₹)</Label>
                 <Input
                   id="inCityAllowance"
                   type="number"
@@ -301,7 +335,27 @@ export default function ExpenseSettingsClient() {
           {/* Create Route Form */}
           <div className="rounded-lg border p-4">
             <h2 className="mb-4 text-lg font-bold">Create New Route</h2>
-            <div className="grid gap-4 md:grid-cols-4">
+            <div className="grid gap-4 md:grid-cols-5">
+              <div>
+                <Label htmlFor="employee">Employee</Label>
+                <Select
+                  value={newRoute.employeeId}
+                  items={Object.fromEntries(employees.map((e) => [e._id, employeeLabel(e)]))}
+                  onValueChange={(value) => setNewRoute({ ...newRoute, employeeId: value ?? "" })}
+                >
+                  <SelectTrigger id="employee" className="w-full">
+                    <SelectValue placeholder="Select employee" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {employees.map((e) => (
+                      <SelectItem key={e._id} value={e._id}>
+                        {employeeLabel(e)}
+                        {e.designation ? ` · ${e.designation}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div>
                 <Label htmlFor="fromTaluka">From Taluka</Label>
                 <Select
@@ -359,11 +413,19 @@ export default function ExpenseSettingsClient() {
 
           {/* Routes List */}
           <div>
-            <h2 className="mb-4 text-lg font-bold">Existing Routes</h2>
+            <h2 className="mb-4 text-lg font-bold">
+              {selectedEmployee
+                ? `Routes for ${employeeLabel(selectedEmployee)}`
+                : "Existing Routes (all employees)"}
+            </h2>
             {isLoadingRoutes ? (
               <p className="text-muted-foreground">Loading routes...</p>
             ) : routes.length === 0 ? (
-              <p className="text-muted-foreground">No routes created yet.</p>
+              <p className="text-muted-foreground">
+                {selectedEmployee
+                  ? "No routes created for this employee yet."
+                  : "No routes created yet."}
+              </p>
             ) : (
               <div className="space-y-2">
                 {routes.map((route) => (
@@ -372,6 +434,15 @@ export default function ExpenseSettingsClient() {
                     className="flex items-center justify-between rounded-lg border p-4"
                   >
                     <div className="flex-1">
+                      {!selectedEmployee && (
+                        <p className="text-sm font-semibold text-primary">
+                          {route.employeeName
+                            ? route.employeeCode
+                              ? `${route.employeeName} (${route.employeeCode})`
+                              : route.employeeName
+                            : "Not assigned to any employee"}
+                        </p>
+                      )}
                       <p className="font-medium">
                         {route.fromTaluka} ({route.fromDistrict}) → {route.toTaluka} (
                         {route.toDistrict})

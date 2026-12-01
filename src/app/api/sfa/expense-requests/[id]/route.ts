@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/sfa-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
+import { remainingOf } from "@/lib/expense-balance";
 import ExpenseRequestModel from "@/models/ExpenseRequest";
 import ExpenseModel from "@/models/Expense";
 
@@ -73,6 +74,8 @@ export async function PATCH(
         (expense.travelAllowance || 0) +
         (expense.workPlanAllowance || 0) +
         expense.requestedExpenses;
+      // A day that was already paid in full owes money again.
+      expense.paymentStatus = remainingOf(expense) > 0 ? "pending" : "paid";
       await expense.save();
     }
   }

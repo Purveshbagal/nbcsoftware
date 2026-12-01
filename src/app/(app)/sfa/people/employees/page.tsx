@@ -20,10 +20,23 @@ export default async function EmployeesPage() {
     loadEmployeeNames(),
   ]);
 
-  const rows = toPlainRows(docs);
+  // Employees added before the name was split only have `name`; split it so
+  // the edit form opens filled in (first word, last word, the rest in between).
+  const rows = toPlainRows(docs).map((row) => {
+    if (row.firstName || row.lastName) return row;
+    const parts = String(row.name ?? "").trim().split(/\s+/).filter(Boolean);
+    return {
+      ...row,
+      firstName: parts[0] ?? "",
+      middleName: parts.length > 2 ? parts.slice(1, -1).join(" ") : "",
+      lastName: parts.length > 1 ? parts[parts.length - 1] : "",
+    };
+  });
 
   const fields: Field[] = [
-    { key: "name", label: "Name", required: true, section: "Basic information" },
+    { key: "firstName", label: "First Name", required: true, section: "Basic information" },
+    { key: "middleName", label: "Middle Name", placeholder: "Optional", section: "Basic information" },
+    { key: "lastName", label: "Last Name", required: true, section: "Basic information" },
     { key: "contactNo", label: "Mobile Number", type: "tel", required: true, section: "Basic information" },
     {
       key: "designation",

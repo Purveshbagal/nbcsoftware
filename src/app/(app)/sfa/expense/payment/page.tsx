@@ -2,22 +2,28 @@ import { Metadata } from "next";
 
 import ExpensePaymentClient from "./client";
 import { connectToDatabase } from "@/lib/mongodb";
+import {
+  PAYABLE_EXPENSE_FILTER,
+  resolveExpensePeriod,
+  type ExpensePeriodParams,
+} from "@/lib/expense-balance";
 import ExpenseModel from "@/models/Expense";
 
 export const metadata: Metadata = {
   title: "Expense Payment",
 };
 
-export default async function ExpensePaymentPage() {
+export default async function ExpensePaymentPage({
+  searchParams,
+}: {
+  searchParams: Promise<ExpensePeriodParams>;
+}) {
+  const range = resolveExpensePeriod(await searchParams);
+
   await connectToDatabase();
 
   // Get all expenses (both pending and paid)
-  const expenses = await ExpenseModel.find({
-    $or: [
-      { workPlan: { $in: ["headquarter", "in-city"] } },
-      { workPlan: "outstation", arrivalStatus: "arrived" },
-    ],
-  })
+  const expenses = await ExpenseModel.find(PAYABLE_EXPENSE_FILTER)
     .sort({ expenseDate: -1 })
     .lean();
 
@@ -42,7 +48,23 @@ export default async function ExpensePaymentPage() {
     paidAmount: exp.paidAmount || 0,
     paidAt: exp.paidAt?.toISOString() || null,
     paidBy: exp.paidBy || null,
+    payments: (exp.payments ?? []).map((p: { amount?: number; paidAt?: Date; paidBy?: { name?: string; username?: string } }) => ({
+      amount: Number(p.amount) || 0,
+      paidAt: p.paidAt ? new Date(p.paidAt).toISOString() : "",
+      paidBy: p.paidBy?.name || p.paidBy?.username || "-",
+    })),
   }));
 
-  return <ExpensePaymentClient expenses={serializedExpenses} />;
+  return (
+    <ExpensePaymentClient
+      expenses={serializedExpenses}
+      range={{
+        period: range.period,
+        from: range.from,
+        to: range.to,
+        start: range.start.toISOString(),
+        end: range.end.toISOString(),
+      }}
+    />
+  );
 }

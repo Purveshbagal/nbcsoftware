@@ -2,13 +2,20 @@ import { NextResponse } from "next/server";
 
 import { istDateKey, requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
-import { istDayStart, loadAllowanceSettings, planLabel, readPlan, saveWorkPlan } from "@/lib/work-plan";
+import {
+  checkAssignedRoute,
+  istDayStart,
+  loadAllowanceSettings,
+  planLabel,
+  readPlan,
+  saveWorkPlan,
+} from "@/lib/work-plan";
 import AttendanceModel from "@/models/Attendance";
 import ExpenseModel from "@/models/Expense";
 import ExpenseRouteModel from "@/models/ExpenseRoute";
 import MasterItemModel from "@/models/MasterItem";
 
-/** What the plan dialog needs: all talukas, configured routes, rates, and today's plan. */
+/** What the plan dialog needs: all talukas, the routes assigned to this employee, rates, and today's plan. */
 export async function GET(request: Request) {
   const auth = await requireEmployee(request);
   if (auth.error) return auth.error;
@@ -18,7 +25,7 @@ export async function GET(request: Request) {
       .select("name parent")
       .sort({ name: 1 })
       .lean<{ name: string; parent?: string }[]>(),
-    ExpenseRouteModel.find({ isActive: true })
+    ExpenseRouteModel.find({ employeeId: auth.employee.employeeId, isActive: true })
       .select("fromTaluka fromDistrict toTaluka toDistrict distanceKm")
       .sort({ fromTaluka: 1, toTaluka: 1 })
       .lean<
@@ -82,6 +89,8 @@ export async function PATCH(request: Request) {
   const parsed = readPlan(await readJsonBody(request));
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const { plan } = parsed;
+  const routeError = await checkAssignedRoute(employee.employeeId, plan);
+  if (routeError) return NextResponse.json({ error: routeError }, { status: 400 });
 
   const workPlan = await saveWorkPlan({ employee, dateKey: date, plan, attendanceId: attendance._id });
   await AttendanceModel.updateOne(

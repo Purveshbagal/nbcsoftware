@@ -187,6 +187,7 @@ const fieldForceGroups: NavGroup[] = [
           { title: "Req Expense", url: "/sfa/expense/requests" },
           { title: "Pending Expense", url: "/sfa/expense/pending" },
           { title: "Expense Payment", url: "/sfa/expense/payment" },
+          { title: "Expense Report", url: "/sfa/expense/report" },
           { title: "Expense Setting", url: "/sfa/expense/settings" },
         ],
       },

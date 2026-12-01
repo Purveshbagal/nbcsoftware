@@ -1,11 +1,13 @@
+import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 
 import { requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
+import DoctorModel from "@/models/Doctor";
 import FirmModel from "@/models/Firm";
 
 const LIST_FIELDS =
-  "firmCode name firmType firmCategory contactPerson contactNo city address zone assignedEmployees";
+  "firmCode name firmType firmCategory contactPerson contactNo city address zone assignedEmployees doctors";
 
 const WRITABLE = [
   "name",
@@ -65,13 +67,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Firm name is required" }, { status: 400 });
   }
 
+  // Doctors picked in "Select doctor" are linked both ways: on the firm, and
+  // the firm's name is added to each doctor's `firms`.
+  const doctorIds = Array.isArray(body.doctorIds)
+    ? [...new Set((body.doctorIds as unknown[]).map(String))].filter((id) => mongoose.isValidObjectId(id))
+    : [];
+  const doctors = doctorIds.length
+    ? await DoctorModel.find({ _id: { $in: doctorIds }, isActive: { $ne: false } })
+        .select("name")
+        .lean<{ _id: unknown; name: string }[]>()
+    : [];
+
   const item = await FirmModel.create({
     ...doc,
+    doctors: doctors.map((d) => d.name),
+    doctorIds: doctors.map((d) => String(d._id)),
     zone: employee.zone,
     division: employee.division,
     assignedEmployees: [employee.name],
     createdBy: { username: employee.username, name: employee.name },
   });
+
+  if (doctors.length) {
+    await DoctorModel.updateMany({ _id: { $in: doctors.map((d) => d._id) } }, { $addToSet: { firms: doc.name } });
+  }
 
   return NextResponse.json({ item }, { status: 201 });
 }

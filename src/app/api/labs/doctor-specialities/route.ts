@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireEmployee } from "@/lib/labs-auth";
 import { connectToDatabase } from "@/lib/mongodb";
+import { orderSpecialities } from "@/lib/doctor-specialities";
 import DoctorSpecialityModel from "@/models/DoctorSpeciality";
 
 // GET all specialities for mobile apps
@@ -13,9 +14,9 @@ export async function GET(request: Request) {
 
   await connectToDatabase();
   const specialities = await DoctorSpecialityModel.find({ isActive: true })
-    .sort({ name: 1 })
     .select("name")
-    .lean();
+    .lean<{ name: string }[]>();
 
-  return NextResponse.json({ specialities: specialities.map((s) => s.name) });
+  // Most-used specialities first, then the rest A–Z. The app keeps this order.
+  return NextResponse.json({ specialities: orderSpecialities(specialities.map((s) => s.name)) });
 }

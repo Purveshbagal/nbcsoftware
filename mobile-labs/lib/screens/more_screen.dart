@@ -10,6 +10,7 @@ import "leave_screen.dart";
 import "media_screen.dart";
 import "orders_screen.dart";
 import "post_update_screen.dart";
+import "presentations_screen.dart";
 import "profile_screen.dart";
 import "reminders_screen.dart";
 import "support_screen.dart";
@@ -77,6 +78,12 @@ class MoreScreen extends StatelessWidget {
             "E-detailing",
             "Product presentations",
             const MediaScreen(),
+          ),
+          (
+            Icons.co_present_outlined,
+            "Presentation",
+            "Create presentations for your doctors",
+            const PresentationsScreen(),
           ),
           (
             Icons.flag_outlined,
