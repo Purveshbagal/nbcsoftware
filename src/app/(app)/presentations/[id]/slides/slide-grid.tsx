@@ -3,6 +3,8 @@
 import { Plus, Eye, X, ChevronLeft, ChevronRight, GripVertical, Save } from "lucide-react";
 import { useState } from "react";
 
+import { shrinkImage } from "@/lib/shrink-image";
+
 import { MediaPicker, type GalleryAlbum } from "./media-picker";
 
 interface Slide {
@@ -75,7 +77,7 @@ export function SlideGrid({ presentationId, initialSlides, gallery }: Props) {
         let added = 0;
         for (const file of files) {
           const body = new FormData();
-          body.append("images", file);
+          body.append("images", await shrinkImage(file));
           const response = await fetch(`/api/presentations/${presentationId}/slides/upload`, {
             method: "POST",
             body,
@@ -84,7 +86,7 @@ export function SlideGrid({ presentationId, initialSlides, gallery }: Props) {
             added++;
           } else {
             const data = await response.json().catch(() => ({}));
-            failed.push(`${file.name}: ${data.error || "upload failed"}`);
+            failed.push(`${file.name}: ${response.status === 413 ? "too large for the server" : data.error || "upload failed"}`);
           }
         }
 

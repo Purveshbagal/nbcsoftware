@@ -150,14 +150,17 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
       .where((name) => name.isNotEmpty)
       .toList();
 
-  Widget _text(String key, String label, {bool required = false, TextInputType? keyboard, int lines = 1}) {
+  Widget _text(String key, String label, {bool required = false, TextInputType? keyboard, int lines = 1, bool doctorName = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
         decoration: InputDecoration(labelText: required ? "$label *" : label),
-        keyboardType: keyboard,
+        keyboardType: doctorName ? TextInputType.name : keyboard,
         maxLines: lines,
-        textCapitalization: keyboard == null ? TextCapitalization.words : TextCapitalization.none,
+        textCapitalization: doctorName
+            ? TextCapitalization.characters
+            : keyboard == null ? TextCapitalization.words : TextCapitalization.none,
+        inputFormatters: doctorName ? [DoctorNameFormatter()] : null,
         onChanged: (v) => _values[key] = v.trim(),
         validator: required ? (v) => (v ?? "").trim().isEmpty ? "$label is required" : null : null,
       ),
@@ -374,7 +377,7 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
             ),
 
             // Basic Info
-            _text("name", "Doctor Name", required: true),
+            _text("name", "Doctor Name", required: true, doctorName: true),
             _text("contactNo", "Mobile Number", required: true, keyboard: TextInputType.phone),
             _text("registrationNumber", "Registration Number"),
             _pick("qualification", "Qualification", "qualification"),

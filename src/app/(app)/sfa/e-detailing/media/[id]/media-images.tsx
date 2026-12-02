@@ -5,6 +5,7 @@ import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { shrinkImage } from "@/lib/shrink-image";
 
 export type MediaImage = { _id: string; url: string; name: string };
 
@@ -24,11 +25,12 @@ export function MediaImages({ mediaId, initialImages }: { mediaId: string; initi
     let failed = 0;
     // One request per image keeps each request small and lets progress show.
     for (const [index, file] of files.entries()) {
-      const body = new FormData();
-      body.append("images", file);
       try {
+        const body = new FormData();
+        body.append("images", await shrinkImage(file));
         const response = await fetch(`/api/sfa/media/${mediaId}/images`, { method: "POST", body });
         const data = await response.json().catch(() => ({}));
+        if (response.status === 413) throw new Error("Image is too large for the server");
         if (!response.ok) throw new Error(data.error || "Upload failed");
         setImages(toImages(data.item));
       } catch (error) {

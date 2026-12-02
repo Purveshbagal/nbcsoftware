@@ -300,7 +300,7 @@ class MoreScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            "NBC Labs · ${session.username}",
+            "NBC Racer · ${session.username}",
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(fontSize: 10.5),

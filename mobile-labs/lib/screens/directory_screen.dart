@@ -278,14 +278,17 @@ class _AddContactScreenState extends State<AddContactScreen> {
     }
   }
 
-  Widget _text(String key, String label, {bool required = false, TextInputType? keyboard, int lines = 1}) {
+  Widget _text(String key, String label, {bool required = false, TextInputType? keyboard, int lines = 1, bool doctorName = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
         decoration: InputDecoration(labelText: required ? "$label *" : label),
-        keyboardType: keyboard,
+        keyboardType: doctorName ? TextInputType.name : keyboard,
         maxLines: lines,
-        textCapitalization: keyboard == null ? TextCapitalization.words : TextCapitalization.none,
+        textCapitalization: doctorName
+            ? TextCapitalization.characters
+            : keyboard == null ? TextCapitalization.words : TextCapitalization.none,
+        inputFormatters: doctorName ? [DoctorNameFormatter()] : null,
         onChanged: (v) => _values[key] = v.trim(),
         validator: required ? (v) => (v ?? "").trim().isEmpty ? "$label is required" : null : null,
       ),
@@ -333,7 +336,7 @@ class _AddContactScreenState extends State<AddContactScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (_isDoctor) ...[
-              _text("name", "Doctor name", required: true),
+              _text("name", "Doctor name", required: true, doctorName: true),
               _text("hospitalName", "Hospital / clinic"),
               _pick("speciality", "Speciality", "doctor-speciality"),
               _pick("qualification", "Qualification", "qualification"),

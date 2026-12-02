@@ -26,7 +26,7 @@ class NbcLabsApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: "Racer NBC",
+      title: "NBC Racer",
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       navigatorKey: navigatorKey,
