@@ -49,21 +49,24 @@ function exactly(value: string) {
 }
 
 /**
- * Doctors in a route's destination taluka, including all of its villages. A
- * doctor whose taluka was never filled in still counts when their village or
- * city is one of that taluka's villages.
+ * Doctors in a taluka, including all of its villages. A doctor whose taluka was
+ * never filled in still counts when their village or city is the taluka itself
+ * or one of its villages. District is never compared: it covers many talukas.
+ *
+ * `city` is free text and often holds the district's name, so `trustCity: false`
+ * ignores it for doctors who have a taluka.
  */
-async function inTaluka(taluka: string) {
+async function inTaluka(taluka: string, { trustCity = true } = {}) {
   const place = exactly(taluka);
   const villages = await MasterItemModel.find({ type: "village", parent: place })
     .select("name")
     .lean<{ name: string }[]>();
-  const names = villages.map((v) => exactly(v.name));
+  const names = [place, ...villages.map((v) => exactly(v.name))];
   return {
     $or: [
       { taluka: place },
       { village: place },
-      { city: place },
+      ...(trustCity ? [{ city: place }] : []),
       { taluka: { $in: ["", null] }, $or: [{ village: { $in: names } }, { city: { $in: names } }] },
     ],
   };
@@ -98,13 +101,12 @@ export async function GET(request: Request) {
     and.push({ $or: [{ name: pattern }, { hospitalName: pattern }, { city: pattern }, { uinId: pattern }] });
   }
   // Punch-in doctor picker: `?workPlan=outstation&place=Karjat` → every doctor
-  // in that taluka; `?workPlan=in-city` (Ex Station) → doctors whose
-  // district/taluka/village/city is the ex-station area.
+  // in that taluka; `?workPlan=in-city` (Ex Station) → only doctors in the
+  // ex-station taluka/village, not the whole district of the same name.
   const workPlan = params.get("workPlan");
   const place = params.get("place")?.trim();
   if (workPlan === "in-city") {
-    const area = exactly(EX_STATION_AREA);
-    and.push({ $or: ["district", "taluka", "village", "city"].map((f) => ({ [f]: area })) });
+    and.push(await inTaluka(EX_STATION_AREA, { trustCity: false }));
   } else if (workPlan === "outstation" && place) {
     and.push(await inTaluka(place));
     // The admin assigned this route, so zone and doctor assignment do not limit
