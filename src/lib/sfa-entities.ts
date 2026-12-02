@@ -5,8 +5,32 @@ import type { CrudOptions } from "@/lib/sfa-crud";
  * the forms. Keeping them together means a new field is added in one place.
  */
 
+/** Free-text doctor fields saved in capital letters, whichever screen sends them. */
+export const DOCTOR_UPPERCASE_FIELDS = [
+  "name",
+  "registrationNumber",
+  "hospitalName",
+  "hospitalAddress",
+  "city",
+  "pincode",
+  "clinicAddress",
+  "bankName",
+  "accountNumber",
+  "ifscCode",
+  "branchName",
+] as const;
+
+export function uppercaseDoctorFields<T extends Record<string, unknown>>(body: T): T {
+  const out: Record<string, unknown> = { ...body };
+  for (const key of DOCTOR_UPPERCASE_FIELDS) {
+    if (typeof out[key] === "string") out[key] = (out[key] as string).toUpperCase();
+  }
+  return out as T;
+}
+
 export const doctorCrud: CrudOptions = {
   label: "Doctor",
+  prepare: uppercaseDoctorFields,
   required: ["name"],
   sort: { createdAt: -1 },
   searchFields: ["name", "doctorCode", "hospitalName", "city", "contactNo", "registrationNumber"],
@@ -22,6 +46,7 @@ export const doctorCrud: CrudOptions = {
     prefix: "string",
     name: "string",
     hospitalName: "string",
+    hospitalAddress: "string",
     gender: "string",
     contactNo: "string",
     email: "string",
@@ -32,9 +57,15 @@ export const doctorCrud: CrudOptions = {
     registrationNumber: "string",
     state: "string",
     district: "string",
+    taluka: "string",
+    village: "string",
     city: "string",
     pincode: "string",
     clinicAddress: "string",
+    bankName: "string",
+    accountNumber: "string",
+    ifscCode: "string",
+    branchName: "string",
     division: "string",
     zone: "string",
     speciality: "string",

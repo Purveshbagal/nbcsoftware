@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { uppercaseDoctorFields } from "@/lib/sfa-entities";
+
 import { requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
 import DoctorModel from "@/models/Doctor";
@@ -103,6 +105,8 @@ export async function POST(request: Request) {
       doc[field] = String(body[field] ?? "").trim();
     }
   }
+
+  Object.assign(doc, uppercaseDoctorFields(doc));
 
   if (!doc.name) {
     return NextResponse.json({ error: "Doctor name is required" }, { status: 400 });

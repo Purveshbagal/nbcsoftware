@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin } from "@/lib/sfa-auth";
-import { saveImage, UploadError } from "@/lib/uploads";
+import { storeImage } from "@/lib/object-storage";
+import { UploadError } from "@/lib/uploads";
 import MediaAssetModel from "@/models/MediaAsset";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -32,7 +33,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const added = [];
     for (const file of files) {
-      added.push({ url: await saveImage(file, MAX_IMAGE_BYTES, "media"), name: file.name, uploadedAt: new Date() });
+      added.push({ url: await storeImage(file, MAX_IMAGE_BYTES, "media"), name: file.name, uploadedAt: new Date() });
     }
     const item = await MediaAssetModel.findByIdAndUpdate(
       id,
@@ -45,7 +46,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     console.error("Failed to upload media images:", error);
-    return NextResponse.json({ error: "Failed to upload images" }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to upload images" },
+      { status: 500 }
+    );
   }
 }
 

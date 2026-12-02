@@ -128,6 +128,21 @@ function rowToForm(row: EntityRow, fields: Field[]) {
   return form;
 }
 
+/**
+ * Uppercases what was typed in place, keeping the caret where it was. Setting
+ * the DOM value first means React sees no difference and does not jump the
+ * caret to the end when editing in the middle.
+ */
+function toUpperInPlace(element: HTMLInputElement | HTMLTextAreaElement) {
+  const upper = element.value.toUpperCase();
+  if (upper !== element.value) {
+    const { selectionStart, selectionEnd } = element;
+    element.value = upper;
+    if (selectionStart !== null && selectionEnd !== null) element.setSelectionRange(selectionStart, selectionEnd);
+  }
+  return upper;
+}
+
 function FieldInput({
   field,
   value,
@@ -219,7 +234,10 @@ function FieldInput({
           rows={2}
           value={value as string}
           placeholder={field.placeholder}
-          onChange={(event) => onChange(event.target.value)}
+          className={field.uppercase ? "uppercase placeholder:normal-case" : undefined}
+          onChange={(event) =>
+            onChange(field.uppercase ? toUpperInPlace(event.target) : event.target.value)
+          }
         />
       );
     }
@@ -231,7 +249,10 @@ function FieldInput({
         value={value as string}
         placeholder={field.placeholder}
         required={field.required}
-        onChange={(event) => onChange(event.target.value)}
+        className={field.uppercase ? "uppercase placeholder:normal-case" : undefined}
+        onChange={(event) =>
+          onChange(field.uppercase ? toUpperInPlace(event.target) : event.target.value)
+        }
       />
     );
   })();

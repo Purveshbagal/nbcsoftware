@@ -59,51 +59,37 @@ export function SlideGrid({ presentationId, initialSlides, gallery }: Props) {
     // Create file input
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/*";
+    input.accept = "image/jpeg,image/png,image/webp";
     input.multiple = true;
 
     input.onchange = async (e) => {
-      const files = (e.target as HTMLInputElement).files;
-      if (!files || files.length === 0) return;
+      const files = Array.from((e.target as HTMLInputElement).files ?? []);
+      if (files.length === 0) return;
 
       setUploading(true);
 
       try {
-        const newSlides = [];
-
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-          const reader = new FileReader();
-
-          const base64 = await new Promise<string>((resolve) => {
-            reader.onloadend = () => {
-              const result = reader.result as string;
-              resolve(result.split(",")[1]); // Remove data:image/jpeg;base64, prefix
-            };
-            reader.readAsDataURL(file);
+        // One image per request, in the order picked, so a large batch never
+        // hits a request-size limit and a single bad file does not sink the rest.
+        const failed: string[] = [];
+        let added = 0;
+        for (const file of files) {
+          const body = new FormData();
+          body.append("images", file);
+          const response = await fetch(`/api/presentations/${presentationId}/slides/upload`, {
+            method: "POST",
+            body,
           });
-
-          newSlides.push({
-            imageData: base64,
-            order: slides.length + i + 1,
-          });
+          if (response.ok) {
+            added++;
+          } else {
+            const data = await response.json().catch(() => ({}));
+            failed.push(`${file.name}: ${data.error || "upload failed"}`);
+          }
         }
 
-        // Upload to API
-        const response = await fetch(`/api/presentations/${presentationId}/slides`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slides: newSlides }),
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          setSlides(data.slides || []);
-          alert("Slides added successfully!");
-          window.location.reload();
-        } else {
-          alert("Failed to add slides");
-        }
+        if (failed.length) alert(`Some images could not be added:\n${failed.join("\n")}`);
+        if (added > 0) window.location.reload();
       } catch (error) {
         console.error("Error uploading slides:", error);
         alert("Error uploading slides");

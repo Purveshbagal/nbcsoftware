@@ -46,6 +46,8 @@ export type Field = {
   required?: boolean;
   /** Takes the full dialog width instead of half. */
   wide?: boolean;
+  /** Text is converted to capital letters as it is typed. */
+  uppercase?: boolean;
 };
 
 export type FilterSpec = {

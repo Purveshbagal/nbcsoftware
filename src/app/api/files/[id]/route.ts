@@ -20,13 +20,19 @@ export async function GET(
   await connectToDatabase();
   const file = await UploadedFileModel.findById(id).select("contentType data").lean<{
     contentType: string;
-    data: Buffer;
+    data: Buffer | mongoose.mongo.Binary;
   }>();
   if (!file) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  return new NextResponse(new Uint8Array(file.data), {
+  // `.lean()` hands back the raw BSON Binary, not a Buffer; wrapping that
+  // directly in a Uint8Array yields zero bytes, so unwrap it first.
+  const bytes = Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data.buffer);
+  if (bytes.length === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  return new NextResponse(new Uint8Array(bytes), {
     headers: {
       "Content-Type": file.contentType,
+      "Content-Length": String(bytes.length),
       "Cache-Control": "public, max-age=31536000, immutable",
     },
   });

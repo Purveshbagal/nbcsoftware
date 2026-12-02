@@ -51,9 +51,9 @@ export default async function DoctorsPage() {
 
   const fields: Field[] = [
     // Basic Information (matching mobile-labs exactly)
-    { key: "name", label: "Doctor Name", required: true, section: "BASIC INFORMATION" },
+    { key: "name", label: "Doctor Name", required: true, section: "BASIC INFORMATION", uppercase: true },
     { key: "contactNo", label: "Mobile Number", type: "tel", required: true, section: "BASIC INFORMATION" },
-    { key: "registrationNumber", label: "Registration Number", section: "BASIC INFORMATION" },
+    { key: "registrationNumber", label: "Registration Number", section: "BASIC INFORMATION", uppercase: true },
     { key: "email", label: "Email", type: "email", section: "BASIC INFORMATION" },
     {
       key: "qualification",
@@ -85,8 +85,8 @@ export default async function DoctorsPage() {
     },
 
     // Hospital Information
-    { key: "hospitalName", label: "Hospital Name", required: true, section: "Hospital Information" },
-    { key: "hospitalAddress", label: "Hospital Address", type: "textarea", wide: true, section: "Hospital Information" },
+    { key: "hospitalName", label: "Hospital Name", required: true, section: "Hospital Information", uppercase: true },
+    { key: "hospitalAddress", label: "Hospital Address", type: "textarea", wide: true, section: "Hospital Information", uppercase: true },
     {
       key: "state",
       label: "State",
@@ -116,15 +116,15 @@ export default async function DoctorsPage() {
       options: masters.village || [],
       section: "Hospital Information",
     },
-    { key: "city", label: "City", section: "Hospital Information" },
-    { key: "pincode", label: "Pincode", section: "Hospital Information" },
-    { key: "clinicAddress", label: "Clinic Address", type: "textarea", wide: true, section: "Hospital Information" },
+    { key: "city", label: "City", section: "Hospital Information", uppercase: true },
+    { key: "pincode", label: "Pincode", section: "Hospital Information", uppercase: true },
+    { key: "clinicAddress", label: "Clinic Address", type: "textarea", wide: true, section: "Hospital Information", uppercase: true },
 
     // Bank Details
-    { key: "bankName", label: "Bank Name (Optional)", section: "Bank Details" },
-    { key: "accountNumber", label: "Account Number (Optional)", section: "Bank Details" },
-    { key: "ifscCode", label: "IFSC Code (Optional)", section: "Bank Details" },
-    { key: "branchName", label: "Branch Name (Optional)", section: "Bank Details" },
+    { key: "bankName", label: "Bank Name (Optional)", section: "Bank Details", uppercase: true },
+    { key: "accountNumber", label: "Account Number (Optional)", section: "Bank Details", uppercase: true },
+    { key: "ifscCode", label: "IFSC Code (Optional)", section: "Bank Details", uppercase: true },
+    { key: "branchName", label: "Branch Name (Optional)", section: "Bank Details", uppercase: true },
   ];
   const createFields = fields.filter(
     ({ key }) => !["city", "pincode", "clinicAddress"].includes(key),

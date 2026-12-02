@@ -119,7 +119,10 @@ export function collectionRoutes(getModel: () => SfaModel, options: CrudOptions)
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
-    const doc = { ...pickFields(body, options.fields, true), ...(options.defaults ?? {}) };
+    const doc = {
+      ...pickFields(options.prepare ? options.prepare(body) : body, options.fields, true),
+      ...(options.defaults ?? {}),
+    };
 
     for (const field of options.required ?? []) {
       const value = doc[field];
