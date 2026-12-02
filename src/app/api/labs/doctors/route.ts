@@ -5,6 +5,8 @@ import { uppercaseDoctorFields } from "@/lib/sfa-entities";
 import { requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
 import DoctorModel from "@/models/Doctor";
+import ExpenseRouteModel from "@/models/ExpenseRoute";
+import MasterItemModel from "@/models/MasterItem";
 import { generateDoctorUinId } from "@/utils/doctorUinGenerator";
 
 const LIST_FIELDS =
@@ -21,6 +23,10 @@ const WRITABLE = [
   "category",
   "contactNo",
   "email",
+  "state",
+  "district",
+  "taluka",
+  "village",
   "city",
   "pincode",
   "clinicAddress",
@@ -37,9 +43,36 @@ function escapeRegex(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Whole-value match, ignoring case and stray spaces. */
+function exactly(value: string) {
+  return new RegExp(`^\\s*${escapeRegex(value.trim())}\\s*$`, "i");
+}
+
+/**
+ * Doctors in a route's destination taluka, including all of its villages. A
+ * doctor whose taluka was never filled in still counts when their village or
+ * city is one of that taluka's villages.
+ */
+async function inTaluka(taluka: string) {
+  const place = exactly(taluka);
+  const villages = await MasterItemModel.find({ type: "village", parent: place })
+    .select("name")
+    .lean<{ name: string }[]>();
+  const names = villages.map((v) => exactly(v.name));
+  return {
+    $or: [
+      { taluka: place },
+      { village: place },
+      { city: place },
+      { taluka: { $in: ["", null] }, $or: [{ village: { $in: names } }, { city: { $in: names } }] },
+    ],
+  };
+}
+
 /**
  * Doctors the employee can call on: the ones assigned to them plus everyone
- * in their zone. `?q=` searches by name, hospital or city.
+ * in their zone. `?q=` searches by name, hospital or city. For a route the
+ * admin gave this employee, every doctor in the destination taluka is listed.
  * Only shows approved doctors (or doctors without approval status for backward compatibility).
  */
 export async function GET(request: Request) {
@@ -64,15 +97,24 @@ export async function GET(request: Request) {
     // Search by name, hospital, city, or UIN ID
     and.push({ $or: [{ name: pattern }, { hospitalName: pattern }, { city: pattern }, { uinId: pattern }] });
   }
-  // Punch-in doctor picker: `?workPlan=outstation&place=Shirdi` → doctors whose
-  // address city/taluka/village is that place; `?workPlan=in-city` (Ex Station)
-  // → doctors whose district/taluka/village/city is the ex-station area.
+  // Punch-in doctor picker: `?workPlan=outstation&place=Karjat` → every doctor
+  // in that taluka; `?workPlan=in-city` (Ex Station) → doctors whose
+  // district/taluka/village/city is the ex-station area.
   const workPlan = params.get("workPlan");
-  const place = workPlan === "in-city" ? EX_STATION_AREA : workPlan === "outstation" ? params.get("place")?.trim() : "";
-  if (place) {
-    const exact = { $regex: `^\\s*${escapeRegex(place)}\\s*$`, $options: "i" };
-    const fields = workPlan === "in-city" ? ["district", "taluka", "village", "city"] : ["city", "taluka", "village"];
-    and.push({ $or: fields.map((f) => ({ [f]: exact })) });
+  const place = params.get("place")?.trim();
+  if (workPlan === "in-city") {
+    const area = exactly(EX_STATION_AREA);
+    and.push({ $or: ["district", "taluka", "village", "city"].map((f) => ({ [f]: area })) });
+  } else if (workPlan === "outstation" && place) {
+    and.push(await inTaluka(place));
+    // The admin assigned this route, so zone and doctor assignment do not limit
+    // it (doctors added from the admin panel have neither).
+    const assigned = await ExpenseRouteModel.exists({
+      employeeId: employee.employeeId,
+      isActive: true,
+      $or: [{ toTaluka: place }, { fromTaluka: place }],
+    });
+    if (assigned) delete query.$or;
   }
   if (and.length) query.$and = and;
 
@@ -107,6 +149,7 @@ export async function POST(request: Request) {
   }
 
   Object.assign(doc, uppercaseDoctorFields(doc));
+  if (!doc.state) delete doc.state; // fall back to the model's default
 
   if (!doc.name) {
     return NextResponse.json({ error: "Doctor name is required" }, { status: 400 });
