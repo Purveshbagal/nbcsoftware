@@ -7,6 +7,7 @@ import {
 import { connectToDatabase } from "@/lib/mongodb";
 import { toPlainRows, type Column, type Field } from "@/lib/sfa-ui";
 import DoctorModel from "@/models/Doctor";
+import EmployeeModel from "@/models/Employee";
 import DoctorQualificationModel from "@/models/DoctorQualification";
 import DoctorSpecialityModel, { DEFAULT_SPECIALITIES } from "@/models/DoctorSpeciality";
 import { orderSpecialities } from "@/lib/doctor-specialities";
@@ -23,7 +24,7 @@ const columns: Column[] = [
 export default async function DoctorsPage() {
   await connectToDatabase();
 
-  const [docs, masters, qualifications, specialities] = await Promise.all([
+  const [docs, masters, qualifications, specialities, employees] = await Promise.all([
     DoctorModel.find({}).sort({ createdAt: -1 }).lean(),
     loadMasterOptions([
       "state",
@@ -39,9 +40,19 @@ export default async function DoctorsPage() {
       .select("name")
       .sort({ name: 1 })
       .lean<{ name: string }[]>(),
+    EmployeeModel.find({ isActive: { $ne: false } })
+      .select("name")
+      .sort({ name: 1 })
+      .lean<{ name: string }[]>(),
   ]);
 
-  const rows = toPlainRows(docs);
+  // `addedBy` = the employee who added the doctor (from the app), for the
+  // Employee filter.
+  const rows = toPlainRows(docs).map((row) => ({
+    ...row,
+    addedBy: String((row.createdBy as { name?: string } | undefined)?.name ?? ""),
+  }));
+  const employeeOptions = [...new Set(employees.map(({ name }) => name).filter(Boolean))];
   const qualificationOptions = qualifications.map(({ name }) => name);
   // Most-used specialities first, then the rest A–Z.
   const specialityOptions = orderSpecialities([
@@ -148,6 +159,7 @@ export default async function DoctorsPage() {
           { key: "speciality", label: "Speciality", options: specialityOptions },
           { key: "category", label: "Category", options: doctorCategories },
           { key: "city", label: "City", options: distinctValues(rows, "city") },
+          { key: "addedBy", label: "Employee", options: employeeOptions },
         ]}
       />
     </div>

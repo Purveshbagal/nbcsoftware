@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/sfa/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { connectToDatabase } from "@/lib/mongodb";
-import { loadWorkPlans, workPlanFor } from "@/lib/visit-work-plan";
+import { loadWorkPlans, workPlanFor, WORK_PLAN_LABELS } from "@/lib/visit-work-plan";
 import PresentationModel from "@/models/Presentation";
 import VisitModel from "@/models/Visit";
 
@@ -144,8 +144,8 @@ export default async function DoctorVisitPage({ params }: { params: Promise<{ id
   const plan = workPlanFor(await loadWorkPlans([visit]), visit);
   const working = !plan
     ? ""
-    : plan.label === "Outstation" && plan.fromTaluka && plan.toTaluka
-      ? `Outstation (${plan.fromTaluka} → ${plan.toTaluka})`
+    : plan.label === WORK_PLAN_LABELS.outstation && plan.fromTaluka && plan.toTaluka
+      ? `${plan.label} (${plan.fromTaluka} → ${plan.toTaluka})`
       : plan.label;
 
   // Closing a visit in the app saves the detailed lists; older visits only

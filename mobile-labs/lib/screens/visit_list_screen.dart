@@ -82,7 +82,8 @@ class _VisitListScreenState extends State<VisitListScreen>
   }
 
   Widget _buildVisitCard(dynamic visit, String status) {
-    final doctor = visit["doctor"];
+    // A chemist / hospital visit has `firm` instead of `doctor`.
+    final doctor = (visit["doctor"] ?? "").toString().isEmpty && visit["firm"] != null ? visit["firm"] : visit["doctor"];
     final doctorName = doctor is Map ? doctor["name"] ?? "Unknown Doctor" : doctor?.toString() ?? "Unknown Doctor";
     final hospitalName = doctor is Map ? doctor["hospitalName"] ?? "N/A" : visit["clinicAddress"] ?? "";
     final plannedDate = visit["plannedDate"] != null

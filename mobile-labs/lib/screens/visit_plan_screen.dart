@@ -4,7 +4,7 @@ import "../services/api_client.dart";
 import "../widgets/common.dart";
 
 /// Plan Visit Screen
-/// User selects doctor, date, and transport mode
+/// User selects a doctor OR a chemist / hospital, the date and transport mode
 class VisitPlanScreen extends StatefulWidget {
   const VisitPlanScreen({super.key});
 
@@ -17,6 +17,9 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
   List<dynamic> _doctors = [];
   String? _selectedDoctorId;
   String? _selectedDoctorName;
+  List<dynamic> _firms = [];
+  String? _selectedFirmId;
+  String? _selectedFirmName;
   DateTime _selectedDate = DateTime.now();
   String _transportMode = "Bike";
   bool _loading = true;
@@ -31,9 +34,14 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
   Future<void> _loadDoctors() async {
     try {
       // Labs has no `/contacts` endpoint. Doctors are served from `/doctors`.
-      final data = await ApiClient.instance.get("/doctors");
+      final results = await Future.wait([
+        ApiClient.instance.get("/doctors"),
+        ApiClient.instance.get("/firms"),
+      ]);
+      if (!mounted) return;
       setState(() {
-        _doctors = data["items"] ?? [];
+        _doctors = results[0]["items"] ?? [];
+        _firms = results[1]["items"] ?? [];
         _loading = false;
       });
     } catch (e) {
@@ -46,16 +54,21 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
 
   Future<void> _planVisit() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedDoctorId == null) {
-      showError(context, "Please select a doctor");
+    if (_selectedDoctorId == null && _selectedFirmId == null) {
+      showError(context, "Please select a doctor or a chemist / hospital");
       return;
     }
 
     setState(() => _saving = true);
     try {
       final payload = {
-        "doctorId": _selectedDoctorId,
-        "doctorName": _selectedDoctorName,
+        if (_selectedFirmId != null) ...{
+          "firmId": _selectedFirmId,
+          "firmName": _selectedFirmName,
+        } else ...{
+          "doctorId": _selectedDoctorId,
+          "doctorName": _selectedDoctorName,
+        },
         "plannedDate": _selectedDate.toIso8601String(),
         "modeOfTransport": _transportMode,
       };
@@ -104,8 +117,9 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
                           value: _selectedDoctorId,
+                          isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: "Doctor *",
+                            labelText: "Doctor",
                             border: OutlineInputBorder(),
                           ),
                           items: _doctors.map((doctor) {
@@ -122,10 +136,56 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
                               _selectedDoctorId = value;
                               _selectedDoctorName = _doctors
                                   .firstWhere((d) => d["_id"] == value)["name"];
+                              // Doctor OR chemist / hospital, not both.
+                              _selectedFirmId = null;
+                              _selectedFirmName = null;
                             });
                           },
-                          validator: (v) =>
-                              v == null ? "Please select a doctor" : null,
+                          validator: (v) => v == null && _selectedFirmId == null
+                              ? "Select a doctor or a chemist / hospital"
+                              : null,
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            children: [
+                              Expanded(child: Divider()),
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 12),
+                                child: Text("OR", style: TextStyle(fontWeight: FontWeight.bold)),
+                              ),
+                              Expanded(child: Divider()),
+                            ],
+                          ),
+                        ),
+                        DropdownButtonFormField<String>(
+                          value: _selectedFirmId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: "Select Chemist / Hospital",
+                            border: OutlineInputBorder(),
+                          ),
+                          items: _firms.map((firm) {
+                            final type = (firm["firmType"] ?? "").toString();
+                            final city = (firm["city"] ?? "").toString();
+                            final extra = [type, city].where((s) => s.isNotEmpty).join(", ");
+                            return DropdownMenuItem<String>(
+                              value: firm["_id"],
+                              child: Text(
+                                extra.isEmpty ? "${firm["name"]}" : "${firm["name"]} - $extra",
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (value) {
+                            setState(() {
+                              _selectedFirmId = value;
+                              _selectedFirmName = _firms
+                                  .firstWhere((f) => f["_id"] == value)["name"];
+                              _selectedDoctorId = null;
+                              _selectedDoctorName = null;
+                            });
+                          },
                         ),
                       ],
                     ),

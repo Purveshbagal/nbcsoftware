@@ -1,14 +1,16 @@
+import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 
 import { nextVisitCode } from "@/lib/visit-code";
 import { istDateKey, requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
 import DoctorModel from "@/models/Doctor";
+import FirmModel from "@/models/Firm";
 import VisitModel from "@/models/Visit";
 
 /**
  * Plan a new visit
- * User selects doctor, date, and mode of transport
+ * User selects a doctor OR a chemist / hospital (firm), date, and mode of transport
  */
 export async function POST(request: Request) {
   const auth = await requireEmployee(request);
@@ -19,13 +21,16 @@ export async function POST(request: Request) {
     | {
         doctorId?: string;
         doctorName?: string;
+        firmId?: string;
+        firmName?: string;
         plannedDate?: string;
         modeOfTransport?: string;
       }
     | null;
 
-  if (!body?.doctorName) {
-    return NextResponse.json({ error: "Doctor name is required" }, { status: 400 });
+  const isFirm = Boolean(body?.firmName);
+  if (!body?.doctorName && !isFirm) {
+    return NextResponse.json({ error: "Select a doctor or a chemist / hospital" }, { status: 400 });
   }
 
   if (!body?.plannedDate) {
@@ -38,16 +43,29 @@ export async function POST(request: Request) {
 
   // Fetch doctor details if doctorId provided
   let doctorDetails = null;
-  if (body.doctorId) {
+  if (!isFirm && body.doctorId && mongoose.isValidObjectId(body.doctorId)) {
     doctorDetails = await DoctorModel.findById(body.doctorId).lean();
   }
+  const firmDetails =
+    isFirm && body.firmId && mongoose.isValidObjectId(body.firmId)
+      ? await FirmModel.findById(body.firmId).select("address city").lean<{ address?: string; city?: string }>()
+      : null;
 
   const visit = await VisitModel.create({
     visitCode: await nextVisitCode(),
-    visitType: "doctor",
-    doctor: body.doctorName,
-    clinicAddress: doctorDetails?.clinicAddress || "",
-    city: doctorDetails?.city || "",
+    ...(isFirm
+      ? {
+          visitType: "firm",
+          firm: body.firmName,
+          clinicAddress: firmDetails?.address || "",
+          city: firmDetails?.city || "",
+        }
+      : {
+          visitType: "doctor",
+          doctor: body.doctorName,
+          clinicAddress: doctorDetails?.clinicAddress || "",
+          city: doctorDetails?.city || "",
+        }),
     zone: employee.zone,
     division: employee.division,
     employeeName: employee.name,

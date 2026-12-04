@@ -157,10 +157,13 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
         decoration: InputDecoration(labelText: required ? "$label *" : label),
         keyboardType: doctorName ? TextInputType.name : keyboard,
         maxLines: lines,
-        textCapitalization: doctorName
-            ? TextCapitalization.characters
-            : keyboard == null ? TextCapitalization.words : TextCapitalization.none,
-        inputFormatters: doctorName ? [DoctorNameFormatter()] : null,
+        // Everything in capital letters, except e-mail addresses.
+        textCapitalization: keyboard == TextInputType.emailAddress
+            ? TextCapitalization.none
+            : TextCapitalization.characters,
+        inputFormatters: doctorName
+            ? [DoctorNameFormatter()]
+            : keyboard == TextInputType.emailAddress ? null : const [UpperCaseFormatter()],
         onChanged: (v) => _values[key] = v.trim(),
         validator: required ? (v) => (v ?? "").trim().isEmpty ? "$label is required" : null : null,
       ),
@@ -173,7 +176,8 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
       child: TextFormField(
         decoration: InputDecoration(labelText: required ? "$label *" : label),
         keyboardType: keyboard,
-        textCapitalization: key == "ifscCode" ? TextCapitalization.characters : TextCapitalization.words,
+        textCapitalization: TextCapitalization.characters,
+        inputFormatters: const [UpperCaseFormatter()],
         onChanged: (v) => _bankDetails[key] = v.trim(),
         validator: required ? (v) => (v ?? "").trim().isEmpty ? "$label is required" : null : null,
       ),
@@ -407,7 +411,6 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
             _locationPick("district", "District", _filteredDistricts, onChanged: _onDistrictChanged),
             _locationPick("taluka", "Taluka", _filteredTalukas, onChanged: _onTalukaChanged),
             _locationPick("village", "Village", _filteredVillages, onChanged: (v) => setState(() => _values["village"] = v)),
-            _text("city", "City"),
             _text("pincode", "Pincode", keyboard: TextInputType.number),
             _text("clinicAddress", "Clinic Address", lines: 2),
 

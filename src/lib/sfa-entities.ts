@@ -20,6 +20,25 @@ export const DOCTOR_UPPERCASE_FIELDS = [
   "branchName",
 ] as const;
 
+/** Free-text chemist / hospital fields saved in capital letters. */
+export const FIRM_UPPERCASE_FIELDS = [
+  "name",
+  "contactPerson",
+  "city",
+  "pincode",
+  "address",
+  "gstin",
+  "drugLicenseNumber",
+] as const;
+
+export function uppercaseFirmFields<T extends Record<string, unknown>>(body: T): T {
+  const out: Record<string, unknown> = { ...body };
+  for (const key of FIRM_UPPERCASE_FIELDS) {
+    if (typeof out[key] === "string") out[key] = (out[key] as string).toUpperCase();
+  }
+  return out as T;
+}
+
 export function uppercaseDoctorFields<T extends Record<string, unknown>>(body: T): T {
   const out: Record<string, unknown> = { ...body };
   for (const key of DOCTOR_UPPERCASE_FIELDS) {

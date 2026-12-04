@@ -285,10 +285,13 @@ class _AddContactScreenState extends State<AddContactScreen> {
         decoration: InputDecoration(labelText: required ? "$label *" : label),
         keyboardType: doctorName ? TextInputType.name : keyboard,
         maxLines: lines,
-        textCapitalization: doctorName
-            ? TextCapitalization.characters
-            : keyboard == null ? TextCapitalization.words : TextCapitalization.none,
-        inputFormatters: doctorName ? [DoctorNameFormatter()] : null,
+        // Everything in capital letters, except e-mail addresses.
+        textCapitalization: keyboard == TextInputType.emailAddress
+            ? TextCapitalization.none
+            : TextCapitalization.characters,
+        inputFormatters: doctorName
+            ? [DoctorNameFormatter()]
+            : keyboard == TextInputType.emailAddress ? null : const [UpperCaseFormatter()],
         onChanged: (v) => _values[key] = v.trim(),
         validator: required ? (v) => (v ?? "").trim().isEmpty ? "$label is required" : null : null,
       ),
@@ -317,7 +320,7 @@ class _AddContactScreenState extends State<AddContactScreen> {
         if (!_isDoctor) "doctorIds": [for (final l in _pickedDoctors) _doctorIdByLabel[l]].whereType<String>().toList(),
       });
       if (!mounted) return;
-      showMessage(context, _isDoctor ? "Doctor added." : "Firm added.");
+      showMessage(context, _isDoctor ? "Doctor added." : "Chemist / hospital sent for admin approval.");
       Navigator.of(context).pop(data["item"] as Json);
     } catch (e) {
       if (mounted) showError(context, e);

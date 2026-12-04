@@ -117,7 +117,7 @@ export function readPlan(body: Record<string, unknown> | null): { plan: Plan } |
 /** Short label stored on the attendance row. */
 export function planLabel(plan: Plan) {
   if (plan.workPlan === "outstation") return `${plan.fromTaluka} → ${plan.toTaluka}`;
-  return plan.workPlan === "in-city" ? "Ex Station" : "Head quarter";
+  return plan.workPlan === "in-city" ? "Outstation" : "Head quarter";
 }
 
 /** Create or replace the day's work-plan expense (one per employee per day). */

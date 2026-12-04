@@ -304,7 +304,8 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
       );
     }
 
-    final doctor = _visit!["doctor"];
+    // A chemist / hospital visit has `firm` instead of `doctor`.
+    final doctor = (_visit!["doctor"] ?? "").toString().isEmpty && _visit!["firm"] != null ? _visit!["firm"] : _visit!["doctor"];
     final status = _visit!["status"] ?? "planned";
     print("DEBUG: Visit status = $status"); // Debug log
     final doctorName = doctor is Map ? doctor["name"]?.toString() ?? "Unknown Doctor" : doctor?.toString() ?? "Unknown Doctor";

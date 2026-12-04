@@ -493,6 +493,9 @@ function RowActions({
   );
 }
 
+/** The "All" choice at the top of every filter dropdown. */
+const ALL_FILTER = "__all__";
+
 export function EntityTable({
   endpoint,
   entityName,
@@ -594,9 +597,11 @@ export function EntityTable({
         {filters.map((filter) => (
           <Select
             key={filter.key}
-            value={active[filter.key] ?? null}
+            value={active[filter.key] || null}
             onValueChange={(value) => {
-              setActive((previous) => ({ ...previous, [filter.key]: (value as string) ?? "" }));
+              // "All" clears this filter and shows the label again.
+              const next = value === ALL_FILTER ? "" : ((value as string) ?? "");
+              setActive((previous) => ({ ...previous, [filter.key]: next }));
               setPage(0);
             }}
           >
@@ -604,6 +609,7 @@ export function EntityTable({
               <SelectValue placeholder={filter.label} />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value={ALL_FILTER}>All</SelectItem>
               {filter.options.length === 0 ? (
                 <div className="text-muted-foreground px-2 py-1.5 text-sm">No values yet</div>
               ) : (

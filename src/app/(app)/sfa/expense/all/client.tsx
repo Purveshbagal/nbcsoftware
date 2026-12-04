@@ -54,6 +54,64 @@ type Expense = {
   punchedInAt: string | null;
 };
 
+/** India-time calendar day (YYYY-MM-DD) of a date. */
+function istDay(value: string | Date) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+/** `YYYY-MM-DD` moved by `days`. */
+function shiftDay(key: string, days: number) {
+  const d = new Date(`${key}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+const DATE_RANGES = [
+  { key: "all", label: "All Dates" },
+  { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "this-month", label: "This Month" },
+  { key: "previous-month", label: "Previous Month" },
+  { key: "last-30", label: "Last 30 Days" },
+  { key: "this-year", label: "This Year" },
+  { key: "custom", label: "Custom" },
+] as const;
+
+/** From–To days (both inclusive, India time) for a range; empty = no limit. */
+function rangeDays(range: string, customFrom: string, customTo: string) {
+  const today = istDay(new Date());
+  const monthStart = `${today.slice(0, 7)}-01`;
+  switch (range) {
+    case "today":
+      return { from: today, to: today };
+    case "yesterday": {
+      const y = shiftDay(today, -1);
+      return { from: y, to: y };
+    }
+    case "this-month":
+      return { from: monthStart, to: today };
+    case "previous-month": {
+      const last = shiftDay(monthStart, -1);
+      return { from: `${last.slice(0, 7)}-01`, to: last };
+    }
+    case "last-30":
+      return { from: shiftDay(today, -29), to: today };
+    case "this-year":
+      return { from: `${today.slice(0, 4)}-01-01`, to: today };
+    case "custom":
+      return { from: customFrom, to: customTo };
+    default:
+      return { from: "", to: "" };
+  }
+}
+
 // Never throw on a missing/invalid date; a RangeError here crashes the whole page.
 function format(value: string | Date, pattern: string) {
   const date = new Date(value);
@@ -64,6 +122,10 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
   const [searchTerm, setSearchTerm] = useState("");
   const [filterWorkPlan, setFilterWorkPlan] = useState<string>("all");
   const [filterArrival, setFilterArrival] = useState<string>("all");
+  const [dateRange, setDateRange] = useState<string>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const days = rangeDays(dateRange, customFrom, customTo);
   const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
   const [showDetails, setShowDetails] = useState(false);
 
@@ -76,7 +138,10 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
       (filterArrival === "arrived" && exp.arrivalStatus === "arrived") ||
       (filterArrival === "not-arrived" && exp.arrivalStatus === "not-arrived");
 
-    return matchesSearch && matchesWorkPlan && matchesArrival;
+    const day = istDay(exp.expenseDate);
+    const matchesDate = (!days.from || day >= days.from) && (!days.to || day <= days.to);
+
+    return matchesSearch && matchesWorkPlan && matchesArrival && matchesDate;
   });
 
   const handleShowDetails = (expense: Expense) => {
@@ -87,8 +152,8 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
   const getWorkPlanLabel = (workPlan: string) => {
     const labels: Record<string, string> = {
       headquarter: "Headquarter",
-      "in-city": "Ex Station",
-      outstation: "Outstation",
+      "in-city": "Outstation",
+      outstation: "Ex Station",
     };
     return labels[workPlan] || workPlan;
   };
@@ -107,8 +172,8 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
       <h1 className="mb-6 text-2xl font-bold">All Expenses</h1>
 
       {/* Filters */}
-      <div className="mb-6 grid gap-4 md:grid-cols-4">
-        <div>
+      <div className="mb-6 flex flex-wrap items-center gap-4">
+        <div className="w-full sm:w-64">
           <Input
             placeholder="Search employee..."
             value={searchTerm}
@@ -123,8 +188,8 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
             <SelectContent>
               <SelectItem value="all">All Work Plans</SelectItem>
               <SelectItem value="headquarter">Headquarter</SelectItem>
-              <SelectItem value="in-city">Ex Station</SelectItem>
-              <SelectItem value="outstation">Outstation</SelectItem>
+              <SelectItem value="in-city">Outstation</SelectItem>
+              <SelectItem value="outstation">Ex Station</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -140,6 +205,41 @@ export default function AllExpenseClient({ expenses }: { expenses: Expense[] }) 
             </SelectContent>
           </Select>
         </div>
+        <div>
+          <Select value={dateRange} onValueChange={(val) => setDateRange(val ?? "all")}>
+            <SelectTrigger className="min-w-40">
+              <SelectValue placeholder="Date">
+                {(value: string) => DATE_RANGES.find((r) => r.key === value)?.label ?? "All Dates"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {DATE_RANGES.map((r) => (
+                <SelectItem key={r.key} value={r.key}>
+                  {r.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {dateRange === "custom" && (
+          <div className="flex items-center gap-2 text-sm">
+            <Input
+              type="date"
+              value={customFrom}
+              onChange={(e) => setCustomFrom(e.target.value)}
+              className="w-40"
+              aria-label="From date"
+            />
+            <span className="text-muted-foreground">to</span>
+            <Input
+              type="date"
+              value={customTo}
+              onChange={(e) => setCustomTo(e.target.value)}
+              className="w-40"
+              aria-label="To date"
+            />
+          </div>
+        )}
         <div className="text-muted-foreground text-sm">
           Total: {filteredExpenses.length} expenses
         </div>

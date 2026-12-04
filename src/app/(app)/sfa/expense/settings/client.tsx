@@ -299,7 +299,7 @@ export default function ExpenseSettingsClient() {
                 />
               </div>
               <div>
-                <Label htmlFor="inCityAllowance">Ex Station (₹)</Label>
+                <Label htmlFor="inCityAllowance">Outstation (₹)</Label>
                 <Input
                   id="inCityAllowance"
                   type="number"
@@ -310,7 +310,7 @@ export default function ExpenseSettingsClient() {
                 />
               </div>
               <div>
-                <Label htmlFor="outstationAllowance">Outstation (₹)</Label>
+                <Label htmlFor="outstationAllowance">Ex Station (₹)</Label>
                 <Input
                   id="outstationAllowance"
                   type="number"

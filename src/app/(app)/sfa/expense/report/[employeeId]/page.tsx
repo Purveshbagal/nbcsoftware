@@ -33,8 +33,8 @@ export const metadata: Metadata = {
 
 const WORK_PLAN_LABELS: Record<string, string> = {
   headquarter: "Headquarter",
-  "in-city": "Ex Station",
-  outstation: "Outstation",
+  "in-city": "Outstation",
+  outstation: "Ex Station",
 };
 
 const MODE_LABELS: Record<string, string> = {

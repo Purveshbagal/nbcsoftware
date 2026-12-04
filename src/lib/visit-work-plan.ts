@@ -5,8 +5,8 @@ import ExpenseModel from "@/models/Expense";
 
 export const WORK_PLAN_LABELS: Record<string, string> = {
   headquarter: "Headquarter",
-  "in-city": "Ex Station",
-  outstation: "Outstation",
+  "in-city": "Outstation",
+  outstation: "Ex Station",
 };
 
 export type DayWorkPlan = {

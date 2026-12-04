@@ -46,6 +46,17 @@ const firmSchema = new Schema(
     accountNumber: { type: String, trim: true },
     ifsc: { type: String, trim: true },
 
+    // Approval workflow for chemists / hospitals added from the Racer app
+    // ("" = added by the admin, no approval needed).
+    approvalStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected", ""],
+      default: "",
+    },
+    approvedBy: { username: { type: String }, name: { type: String } },
+    approvedAt: { type: Date },
+    source: { type: String, enum: ["web", "racer", ""], default: "" },
+
     isActive: { type: Boolean, default: true },
     createdBy: { username: { type: String }, name: { type: String } },
   },

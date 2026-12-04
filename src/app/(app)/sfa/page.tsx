@@ -27,6 +27,7 @@ import AttendanceModel from "@/models/Attendance";
 import DoctorModel from "@/models/Doctor";
 import EmployeeModel from "@/models/Employee";
 import EmployeeUpdateModel from "@/models/EmployeeUpdate";
+import FirmModel from "@/models/Firm";
 import ExpenseModel from "@/models/Expense";
 import ExpenseRequestModel from "@/models/ExpenseRequest";
 import LeaveRequestModel from "@/models/LeaveRequest";
@@ -107,6 +108,7 @@ export default async function FieldForceDashboard() {
     totalEmployees,
     totalDoctors,
     pendingDoctorApprovals,
+    pendingFirmApprovals,
     punchedInToday,
     visitsToday,
     closedToday,
@@ -127,6 +129,7 @@ export default async function FieldForceDashboard() {
     EmployeeModel.countDocuments({ isActive: true }),
     DoctorModel.countDocuments({ isActive: true }),
     DoctorModel.countDocuments({ approvalStatus: "pending" }),
+    FirmModel.countDocuments({ approvalStatus: "pending", isActive: { $ne: false } }),
     AttendanceModel.countDocuments({ date: todayKey, "punchIn.at": { $exists: true } }),
     VisitModel.countDocuments({ visitDate: todayKey }),
     VisitModel.countDocuments({ status: "closed", visitDate: todayKey }),
@@ -305,6 +308,7 @@ export default async function FieldForceDashboard() {
     tone: Tone;
   }[] = [
     { label: "Doctor approvals", count: pendingDoctorApprovals, detail: "Doctors added from the app", href: "/sfa/doctor-approvals", icon: CircleCheckBig, tone: TONES.rose },
+    { label: "Chemist / hospital approvals", count: pendingFirmApprovals, detail: "Chemists and hospitals added from the app", href: "/sfa/firm-approvals", icon: CircleCheckBig, tone: TONES.rose },
     { label: "Expense requests", count: pendingExpenseRequests, detail: "Bills waiting for review", href: "/sfa/expense/requests", icon: Receipt, tone: TONES.sky },
     { label: "Leave requests", count: pendingLeaves, detail: "Leaves to approve", href: "/sfa/hr/leave-requests", icon: CalendarClock, tone: TONES.amber },
     { label: "Advance requests", count: pendingAdvances, detail: "Advance payments to review", href: "/sfa/hr/advance-request", icon: Wallet, tone: TONES.violet },
