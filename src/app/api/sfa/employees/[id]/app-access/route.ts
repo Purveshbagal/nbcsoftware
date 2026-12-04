@@ -10,7 +10,11 @@ import EmployeeModel from "@/models/Employee";
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,40}$/;
 
 /**
- * Set an employee's NBC Labs app login. Body: `{ username?, password?, enabled? }`.
+ * Set an employee's NBC Labs app login.
+ * Body: `{ username?, password?, enabled?, loginLocked? }`.
+ *
+ * `loginLocked: false` unlocks sign-in: the employee may then sign in to the
+ * app once, after which it locks itself again.
  * A password is required the first time a login is created; afterwards it is
  * only changed when sent.
  */
@@ -62,6 +66,11 @@ export async function PATCH(
 
   if ("enabled" in body) employee.appAccessEnabled = Boolean(body.enabled);
 
+  if ("loginLocked" in body) {
+    employee.appLoginLocked = Boolean(body.loginLocked);
+    if (employee.appLoginLocked) employee.appLoginLockedAt = new Date();
+  }
+
   if (employee.appAccessEnabled && (!employee.appUsername || !employee.appPasswordHash)) {
     return NextResponse.json(
       { error: "Set a login ID and password before switching app access on" },
@@ -77,6 +86,7 @@ export async function PATCH(
       appUsername: employee.appUsername ?? "",
       appAccessEnabled: employee.appAccessEnabled,
       hasPassword: Boolean(employee.appPasswordHash),
+      appLoginLocked: Boolean(employee.appLoginLocked),
     },
   });
 }

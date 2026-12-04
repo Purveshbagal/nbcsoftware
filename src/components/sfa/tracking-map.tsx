@@ -46,7 +46,7 @@ type Trail = {
   attendance: { punchIn?: Punch; punchOut?: Punch; workingMinutes?: number; workAgenda?: string } | null;
 };
 
-const REFRESH_MS = 30_000;
+const REFRESH_MS = 15_000;
 /** No fix for this long while on duty means the phone has gone quiet. */
 const STALE_MS = 15 * 60_000;
 const INDIA_CENTER: [number, number] = [20.59, 78.96];

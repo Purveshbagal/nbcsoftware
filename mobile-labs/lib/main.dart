@@ -32,49 +32,50 @@ class NbcLabsApp extends StatelessWidget {
       navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
       scrollBehavior: const _SmoothScrollBehavior(),
-      builder: (context, child) => _TabletFrame(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => _TabletScale(child: child ?? const SizedBox.shrink()),
       home: const _Bootstrap(),
     );
   }
 }
 
-/// The screens are designed for phones. On a wide tablet (mostly landscape)
-/// stretching them edge to edge leaves lines of text and buttons absurdly
-/// long, so the app is shown as a centred column of readable width instead.
-class _TabletFrame extends StatelessWidget {
-  static const maxWidth = 900.0;
+/// Tablets show exactly the same layout as phones, just bigger.
+///
+/// The screens are designed for phone widths (360–480 dp). On a tablet the
+/// whole app is laid out at a phone-like width and then scaled up to fill
+/// the screen, so text, icons, cards and buttons grow in proportion instead
+/// of staying phone-sized and stretching across a wide screen.
+class _TabletScale extends StatelessWidget {
+  /// Width (dp) the layout is designed around.
+  static const designWidth = 480.0;
+  static const maxScale = 1.6;
   final Widget child;
-  const _TabletFrame({required this.child});
+  const _TabletScale({required this.child});
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    if (media.size.width <= maxWidth + 48) return child;
+    final shortest = media.size.shortestSide;
+    // Phones (shortest side under 600 dp) are untouched.
+    if (shortest < 600) return child;
 
-    final sideGap = (media.size.width - maxWidth) / 2;
-    return ColoredBox(
-      color: const Color(0xFFE3E9EF),
-      child: Center(
-        child: Container(
-          width: maxWidth,
-          decoration: const BoxDecoration(
-            border: Border.symmetric(vertical: BorderSide(color: AppTheme.border)),
+    final scale = (shortest / designWidth).clamp(1.0, maxScale);
+    final logical = media.size / scale;
+    return FittedBox(
+      fit: BoxFit.fill,
+      alignment: Alignment.topLeft,
+      child: SizedBox(
+        width: logical.width,
+        height: logical.height,
+        child: MediaQuery(
+          data: media.copyWith(
+            size: logical,
+            devicePixelRatio: media.devicePixelRatio * scale,
+            padding: media.padding / scale,
+            viewPadding: media.viewPadding / scale,
+            viewInsets: media.viewInsets / scale,
+            systemGestureInsets: media.systemGestureInsets / scale,
           ),
-          child: MediaQuery(
-            // Everything inside sees the frame, not the whole screen.
-            data: media.copyWith(
-              size: Size(maxWidth, media.size.height),
-              padding: media.padding.copyWith(
-                left: (media.padding.left - sideGap).clamp(0, double.infinity),
-                right: (media.padding.right - sideGap).clamp(0, double.infinity),
-              ),
-              viewPadding: media.viewPadding.copyWith(
-                left: (media.viewPadding.left - sideGap).clamp(0, double.infinity),
-                right: (media.viewPadding.right - sideGap).clamp(0, double.infinity),
-              ),
-            ),
-            child: ClipRect(child: child),
-          ),
+          child: child,
         ),
       ),
     );

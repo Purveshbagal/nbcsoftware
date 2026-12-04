@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { createEmployeeToken } from "@/lib/labs-auth";
+import { completeEmployeeLogin, loginLockedResponse, LOGIN_LOCKED_MESSAGE } from "@/lib/labs-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import { normalizeIndianMobile, verifyOtp } from "@/lib/fast2sms";
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   await connectToDatabase();
 
   const employee = await EmployeeModel.findOne({ contactNo: mobile }).select(
-    "name appUsername designation zone division isActive appAccessEnabled"
+    "name appUsername designation zone division isActive appAccessEnabled appLoginLocked"
   );
 
   if (!employee) {
@@ -59,17 +59,18 @@ export async function POST(request: Request) {
     );
   }
 
-  const deviceInfo = String(body?.device ?? "").slice(0, 200);
-  await EmployeeModel.updateOne(
-    { _id: employee._id },
-    { lastSeenAt: new Date(), ...(deviceInfo ? { deviceInfo } : {}) }
-  );
+  const locked = loginLockedResponse(employee);
+  if (locked) return locked;
 
-  const token = await createEmployeeToken({
-    employeeId: employee._id.toString(),
-    username: employee.appUsername || employee._id.toString(),
-    name: employee.name,
-  });
+  const deviceInfo = String(body?.device ?? "").slice(0, 200);
+  const token = await completeEmployeeLogin(
+    employee,
+    employee.appUsername || employee._id.toString(),
+    deviceInfo
+  );
+  if (!token) {
+    return NextResponse.json({ error: LOGIN_LOCKED_MESSAGE, code: "login_locked" }, { status: 403 });
+  }
 
   return NextResponse.json({
     ok: true,

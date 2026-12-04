@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { loginLockedResponse } from "@/lib/labs-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import { Fast2SmsError, maskMobile, normalizeIndianMobile, sendOtp } from "@/lib/fast2sms";
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
 
   // Check if employee exists with this mobile number
   const employee = await EmployeeModel.findOne({ contactNo: mobile }).select(
-    "name isActive appAccessEnabled"
+    "name isActive appAccessEnabled appLoginLocked"
   );
 
   if (!employee) {
@@ -48,6 +49,9 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+
+  const locked = loginLockedResponse(employee);
+  if (locked) return locked;
 
   try {
     await sendOtp(mobile);

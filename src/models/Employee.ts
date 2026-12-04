@@ -40,6 +40,15 @@ const employeeSchema = new Schema(
     /** Never returned by a query unless asked for with `+appPasswordHash`. */
     appPasswordHash: { type: String, select: false },
     appAccessEnabled: { type: Boolean, default: false },
+    /**
+     * One sign-in per unlock: set when the employee signs in to the app, so a
+     * second sign-in (after logging out, or on another phone) is refused until
+     * an administrator unlocks it again.
+     */
+    appLoginLocked: { type: Boolean, default: false },
+    appLoginLockedAt: { type: Date },
+    /** Bumped on every sign-in; tokens from older sign-ins stop working. */
+    appSessionVersion: { type: Number, default: 0 },
     profilePicture: { type: String, trim: true },
 
     /** Last position the app reported, so the live map needs no aggregation. */

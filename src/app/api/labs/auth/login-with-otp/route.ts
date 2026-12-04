@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
+import { loginLockedResponse } from "@/lib/labs-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import { Fast2SmsError, maskMobile, normalizeIndianMobile, sendOtp } from "@/lib/fast2sms";
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
   await connectToDatabase();
 
   const employee = await EmployeeModel.findOne({ appUsername: username }).select(
-    "+appPasswordHash name contactNo isActive appAccessEnabled"
+    "+appPasswordHash name contactNo isActive appAccessEnabled appLoginLocked"
   );
 
   const valid =
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+
+  // Already signed in once: refuse before spending an OTP.
+  const locked = loginLockedResponse(employee);
+  if (locked) return locked;
 
   // Get employee's mobile number
   const mobile = normalizeIndianMobile(employee.contactNo);

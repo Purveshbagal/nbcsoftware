@@ -29,7 +29,55 @@ export type EmployeeTokenPayload = {
   employeeId: string;
   username: string;
   name: string;
+  /** The employee's sign-in count when this token was issued. */
+  sv?: number;
 };
+
+export const LOGIN_LOCKED_MESSAGE =
+  "This account has already been signed in on a device. Contact your administrator to unlock login.";
+
+/**
+ * The response for a sign-in attempt while login is locked, or null when the
+ * employee may sign in.
+ */
+export function loginLockedResponse(employee: { appLoginLocked?: boolean | null }) {
+  if (!employee.appLoginLocked) return null;
+  return NextResponse.json({ error: LOGIN_LOCKED_MESSAGE, code: "login_locked" }, { status: 403 });
+}
+
+/**
+ * Finish a sign-in: lock further sign-ins, sign out any other device, and
+ * issue the token. Done in one atomic update so two phones signing in at the
+ * same moment cannot both get in. Returns null when login is locked.
+ */
+export async function completeEmployeeLogin(
+  employee: { _id: { toString(): string }; name: string },
+  username: string,
+  deviceInfo: string
+) {
+  const updated = await EmployeeModel.findOneAndUpdate(
+    { _id: employee._id, appLoginLocked: { $ne: true } },
+    {
+      $set: {
+        appLoginLocked: true,
+        appLoginLockedAt: new Date(),
+        lastSeenAt: new Date(),
+        ...(deviceInfo ? { deviceInfo } : {}),
+      },
+      $inc: { appSessionVersion: 1 },
+    },
+    { new: true, projection: { appSessionVersion: 1 } }
+  ).lean<{ appSessionVersion?: number }>();
+
+  if (!updated) return null;
+
+  return createEmployeeToken({
+    employeeId: employee._id.toString(),
+    username,
+    name: employee.name,
+    sv: updated.appSessionVersion ?? 0,
+  });
+}
 
 export async function createEmployeeToken(payload: EmployeeTokenPayload) {
   return new SignJWT(payload)
@@ -69,6 +117,7 @@ type EmployeeLean = {
   designation?: string;
   isActive?: boolean;
   appAccessEnabled?: boolean;
+  appSessionVersion?: number;
 };
 
 /**
@@ -89,13 +138,25 @@ export async function requireEmployee(
 
   await connectToDatabase();
   const doc = await EmployeeModel.findById(payload.employeeId)
-    .select("name appUsername zone division designation isActive appAccessEnabled")
+    .select("name appUsername zone division designation isActive appAccessEnabled appSessionVersion")
     .lean<EmployeeLean>();
 
   if (!doc || doc.isActive === false || !doc.appAccessEnabled) {
     return {
       error: NextResponse.json(
         { error: "Your app access has been switched off. Contact your administrator." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  // Signed in again on another phone (after an admin unlock): this older
+  // session ends. Tokens from before sessions were counted carry no `sv` and
+  // match an employee who has not signed in since (version 0).
+  if ((payload.sv ?? 0) !== (doc.appSessionVersion ?? 0)) {
+    return {
+      error: NextResponse.json(
+        { error: "You have been signed in on another device. Contact your administrator." },
         { status: 401 }
       ),
     };

@@ -4,6 +4,7 @@ import { isValidObjectId } from "mongoose";
 import { ArrowLeft } from "lucide-react";
 
 import { EmployeeAppCredentials } from "@/components/sfa/employee-app-credentials";
+import { EmployeeAppLoginLock } from "@/components/sfa/employee-app-login-lock";
 import { PageHeader } from "@/components/sfa/page-header";
 import { connectToDatabase } from "@/lib/mongodb";
 import EmployeeModel from "@/models/Employee";
@@ -32,7 +33,7 @@ export default async function EmployeeProfilePage({
   await connectToDatabase();
   const employee = await EmployeeModel.findById(id)
     .select(
-      "+appPasswordHash code name email contactNo designation workType assignTo city state district taluka village address division zone reportingTo dateOfBirth dateOfJoin dateOfResignation inactiveDate inactiveReason isActive appUsername appAccessEnabled lastSeenAt deviceInfo"
+      "+appPasswordHash code name email contactNo designation workType assignTo city state district taluka village address division zone reportingTo dateOfBirth dateOfJoin dateOfResignation inactiveDate inactiveReason isActive appUsername appAccessEnabled appLoginLocked appLoginLockedAt lastSeenAt deviceInfo"
     )
     .lean();
 
@@ -125,6 +126,37 @@ export default async function EmployeeProfilePage({
           />
           <InfoField label="Device" value={employee.deviceInfo} />
         </dl>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium">App sign-in</span>
+              {employee.appLoginLocked ? (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                  Locked
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                  Unlocked
+                </span>
+              )}
+            </div>
+            <p className="text-muted-foreground mt-1 text-sm">
+              {employee.appLoginLocked
+                ? `Signed in once${
+                    employee.appLoginLockedAt
+                      ? ` on ${new Date(employee.appLoginLockedAt).toLocaleString("en-IN")}`
+                      : ""
+                  }. Signing in again — after logging out or on another phone — is blocked until you unlock.`
+                : "The employee can sign in to the app once. It locks again right after they sign in."}
+            </p>
+          </div>
+          <EmployeeAppLoginLock
+            id={employee._id.toString()}
+            name={employee.name}
+            locked={Boolean(employee.appLoginLocked)}
+          />
+        </div>
       </section>
     </div>
   );

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
-import { createEmployeeToken } from "@/lib/labs-auth";
+import { completeEmployeeLogin, loginLockedResponse, LOGIN_LOCKED_MESSAGE } from "@/lib/labs-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import { normalizeIndianMobile, verifyOtp } from "@/lib/fast2sms";
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
   // Re-validate credentials
   const employee = await EmployeeModel.findOne({ appUsername: username }).select(
-    "+appPasswordHash name contactNo appUsername designation zone division isActive appAccessEnabled"
+    "+appPasswordHash name contactNo appUsername designation zone division isActive appAccessEnabled appLoginLocked"
   );
 
   const valid =
@@ -44,6 +44,9 @@ export async function POST(request: Request) {
       { status: 403 }
     );
   }
+
+  const locked = loginLockedResponse(employee);
+  if (locked) return locked;
 
   // Get employee's mobile number
   const mobile = normalizeIndianMobile(employee.contactNo);
@@ -63,19 +66,12 @@ export async function POST(request: Request) {
     );
   }
 
-  // Update last seen info
+  // Sign in, and lock further sign-ins until an administrator unlocks.
   const deviceInfo = String(body?.device ?? "").slice(0, 200);
-  await EmployeeModel.updateOne(
-    { _id: employee._id },
-    { lastSeenAt: new Date(), ...(deviceInfo ? { deviceInfo } : {}) }
-  );
-
-  // Create session token
-  const token = await createEmployeeToken({
-    employeeId: employee._id.toString(),
-    username: employee.appUsername!,
-    name: employee.name,
-  });
+  const token = await completeEmployeeLogin(employee, employee.appUsername!, deviceInfo);
+  if (!token) {
+    return NextResponse.json({ error: LOGIN_LOCKED_MESSAGE, code: "login_locked" }, { status: 403 });
+  }
 
   return NextResponse.json({
     ok: true,
