@@ -17,6 +17,10 @@ const WRITABLE = [
   "contactPerson",
   "contactNo",
   "email",
+  "state",
+  "district",
+  "taluka",
+  "village",
   "city",
   "pincode",
   "address",
@@ -73,6 +77,11 @@ export async function POST(request: Request) {
 
   const doc: Record<string, string> = {};
   for (const field of WRITABLE) doc[field] = String(body[field] ?? "").trim();
+  // The app picks state / district / taluka / village from the masters and
+  // no longer asks for a city; use the village (or taluka) so list searches
+  // and the city shown everywhere keep working.
+  if (!doc.city) doc.city = doc.village || doc.taluka || "";
+  if (!doc.state) delete doc.state; // keep the model default (Maharashtra)
   Object.assign(doc, uppercaseFirmFields(doc));
   if (!doc.name) {
     return NextResponse.json({ error: "Firm name is required" }, { status: 400 });

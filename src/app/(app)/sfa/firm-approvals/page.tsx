@@ -11,6 +11,10 @@ type Firm = {
   contactPerson?: string;
   contactNo?: string;
   email?: string;
+  state?: string;
+  district?: string;
+  taluka?: string;
+  village?: string;
   city?: string;
   pincode?: string;
   address?: string;
@@ -160,10 +164,14 @@ export default function FirmApprovalsPage() {
                 </div>
 
                 <div className="space-y-2 text-sm text-muted-foreground mb-4">
-                  {firm.city && (
+                  {(firm.city || firm.taluka || firm.district) && (
                     <div className="flex items-center gap-2">
                       <MapPin className="w-4 h-4" />
-                      <span>{firm.city}</span>
+                      <span>
+                        {[firm.village || firm.city, firm.taluka, firm.district]
+                          .filter((part, i, all) => part && all.indexOf(part) === i)
+                          .join(", ")}
+                      </span>
                     </div>
                   )}
                   {firm.contactNo && (
@@ -235,7 +243,17 @@ export default function FirmApprovalsPage() {
                       <Row label="Contact person" value={selected.contactPerson} />
                       <Row label="Phone" value={selected.contactNo} />
                       <Row label="Email" value={selected.email} />
-                      <Row label="City" value={selected.city} />
+                    </dl>
+                  </div>
+
+                  <div>
+                    <h3 className="text-sm font-semibold mb-3">Address Information</h3>
+                    <dl className="space-y-2 text-sm">
+                      <Row label="State" value={selected.state} />
+                      <Row label="District" value={selected.district} />
+                      <Row label="Taluka" value={selected.taluka} />
+                      <Row label="Village" value={selected.village} />
+                      {!selected.village && <Row label="City" value={selected.city} />}
                       <Row label="PIN code" value={selected.pincode} />
                       <Row label="Address" value={selected.address} />
                     </dl>

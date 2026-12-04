@@ -4,5 +4,10 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NODE_ENV === "production") {
     const { startChatScheduler } = await import("@/lib/chat-scheduler");
     startChatScheduler();
+
+    // Load the BHMS doctor list into the database when a deploy brings a new
+    // one. In the background: the server starts serving straight away.
+    const { syncHomoeopathyRegister } = await import("@/lib/homoeopathy-register-sync");
+    void syncHomoeopathyRegister();
   }
 }
