@@ -168,8 +168,14 @@ function drawRoute(
   }
 }
 
-function dutyState(employee: LiveEmployee) {
+function dutyState(employee: LiveEmployee, past = false) {
   if (employee.punchOutAt) return { label: "Day ended", tone: "outline" as const, color: "#64748b" };
+  if (past) {
+    // An earlier day: no "live" states, only what happened.
+    return employee.punchInAt
+      ? { label: "No punch out", tone: "outline" as const, color: "#64748b" }
+      : { label: "Not punched in", tone: "secondary" as const, color: "#94a3b8" };
+  }
   if (employee.punchInAt) {
     const at = employee.lastLocation ? Date.parse(employee.lastLocation.at) : 0;
     if (Date.now() - at > STALE_MS) return { label: "No signal", tone: "destructive" as const, color: "#dc2626" };
@@ -210,6 +216,61 @@ function todayIst() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 }
 
+function yesterdayIst() {
+  const d = new Date(`${todayIst()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function dayLabel(day: string) {
+  return new Date(`${day}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** Today / Yesterday / Custom (any earlier day). */
+function DayPicker({ value, onChange }: { value: string; onChange: (day: string) => void }) {
+  const today = todayIst();
+  const yesterday = yesterdayIst();
+  const [custom, setCustom] = React.useState(value !== today && value !== yesterday);
+  const mode = custom ? "custom" : value === today ? "today" : "yesterday";
+  return (
+    <div className="grid gap-2">
+      <div className="flex gap-1.5">
+        {(
+          [
+            ["today", "Today"],
+            ["yesterday", "Yesterday"],
+            ["custom", "Custom"],
+          ] as const
+        ).map(([key, label]) => (
+          <Button
+            key={key}
+            type="button"
+            size="sm"
+            variant={mode === key ? "default" : "outline"}
+            className="flex-1"
+            onClick={() => {
+              setCustom(key === "custom");
+              if (key === "today") onChange(today);
+              if (key === "yesterday") onChange(yesterday);
+            }}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {custom && (
+        <Input
+          type="date"
+          value={value}
+          max={today}
+          aria-label="Day"
+          onChange={(e) => e.target.value && onChange(e.target.value)}
+        />
+      )}
+    </div>
+  );
+}
+
 export function TrackingMap() {
   const mapElement = React.useRef<HTMLDivElement>(null);
   const leaflet = React.useRef<typeof Leaflet | null>(null);
@@ -224,6 +285,9 @@ export function TrackingMap() {
   const [query, setQuery] = React.useState("");
   const [updatedAt, setUpdatedAt] = React.useState<Date | null>(null);
   const [showRoutes, setShowRoutes] = React.useState(true);
+  /** The day the all-employees map shows (today = live). */
+  const [viewDate, setViewDate] = React.useState(todayIst);
+  const isPast = viewDate !== todayIst();
 
   const [selected, setSelected] = React.useState<LiveEmployee | null>(null);
   const [date, setDate] = React.useState(todayIst);
@@ -254,7 +318,7 @@ export function TrackingMap() {
 
   const loadLive = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/sfa/tracking/live", { cache: "no-store" });
+      const res = await fetch(`/api/sfa/tracking/live?date=${viewDate}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not load live locations");
       setEmployees(data.items);
@@ -265,17 +329,19 @@ export function TrackingMap() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [viewDate]);
 
   // Poll like a subscription: the first load is queued, not run in the effect body.
+  // An earlier day does not change, so it is loaded once.
   React.useEffect(() => {
+    fittedOnce.current = false;
     const first = window.setTimeout(loadLive, 0);
-    const timer = window.setInterval(loadLive, REFRESH_MS);
+    const timer = viewDate === todayIst() ? window.setInterval(loadLive, REFRESH_MS) : undefined;
     return () => {
       window.clearTimeout(first);
       window.clearInterval(timer);
     };
-  }, [loadLive]);
+  }, [loadLive, viewDate]);
 
   const loadTrail = React.useCallback(async (employeeId: string, day: string) => {
     setTrailLoading(true);
@@ -328,7 +394,7 @@ export function TrackingMap() {
 
       if (!employee.lastLocation) return;
       const { lat, lng } = employee.lastLocation;
-      const state = dutyState(employee);
+      const state = dutyState(employee, isPast);
       bounds.push([lat, lng]);
       L.marker([lat, lng], {
         icon: L.divIcon({
@@ -343,12 +409,12 @@ export function TrackingMap() {
           `<strong>${escapeHtml(employee.name)}</strong><br/>${escapeHtml(employee.designation || "")}` +
             `<br/>${state.label} · seen ${timeAgo(employee.lastLocation.at)}` +
             (employee.lastLocation.battery !== undefined ? `<br/>Battery ${employee.lastLocation.battery}%` : "") +
-            `<br/>Visits today: ${employee.visitsToday}`
+            `<br/>Visits: ${employee.visitsToday}`
         )
         .on("click", () => {
           setTrail(null);
           setSelected(employee);
-          setDate(todayIst());
+          setDate(viewDate);
         })
         .addTo(group);
     });
@@ -357,7 +423,7 @@ export function TrackingMap() {
       map.current?.fitBounds(bounds, { padding: [48, 48], maxZoom: 14 });
       fittedOnce.current = true;
     }
-  }, [employees, ready, selected, showRoutes]);
+  }, [employees, ready, selected, showRoutes, isPast, viewDate]);
 
   // Route view: the day's trail, punches and visits.
   React.useEffect(() => {
@@ -428,7 +494,8 @@ export function TrackingMap() {
   const filtered = employees.filter((employee) =>
     `${employee.name} ${employee.zone} ${employee.designation}`.toLowerCase().includes(query.trim().toLowerCase())
   );
-  const onDuty = employees.filter((e) => e.punchInAt && !e.punchOutAt).length;
+  // An earlier day counts everyone who worked; today, those still on duty.
+  const onDuty = employees.filter((e) => e.punchInAt && (isPast || !e.punchOutAt)).length;
 
   return (
     <div className="grid min-h-[640px] flex-1 gap-4 lg:grid-cols-[340px_1fr]">
@@ -453,10 +520,10 @@ export function TrackingMap() {
                 {[selected.designation, selected.zone].filter(Boolean).join(" · ") || "—"}
               </p>
             </div>
-            <label className="grid gap-1 text-sm">
-              <span className="text-muted-foreground">Day</span>
-              <Input type="date" value={date} max={todayIst()} onChange={(e) => e.target.value && setDate(e.target.value)} />
-            </label>
+            <div className="grid gap-1 text-sm">
+              <span className="text-muted-foreground">Day · {dayLabel(date)}</span>
+              <DayPicker value={date} onChange={setDate} />
+            </div>
 
             {trailLoading && !trail ? (
               <p className="text-muted-foreground flex items-center gap-2 text-sm">
@@ -532,10 +599,17 @@ export function TrackingMap() {
         ) : (
           <>
             <div className="flex flex-col gap-3 border-b p-4">
+              <div className="grid gap-1 text-sm">
+                <span className="text-muted-foreground">Day · {dayLabel(viewDate)}</span>
+                <DayPicker value={viewDate} onChange={setViewDate} />
+              </div>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm">
                   <span className="font-semibold">{onDuty}</span>
-                  <span className="text-muted-foreground"> of {employees.length} on duty</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    of {employees.length} {isPast ? "punched in" : "on duty"}
+                  </span>
                 </p>
                 <Button variant="ghost" size="sm" onClick={loadLive} aria-label="Refresh">
                   <RefreshCw />
@@ -558,9 +632,9 @@ export function TrackingMap() {
                   checked={showRoutes}
                   onChange={(e) => setShowRoutes(e.target.checked)}
                 />
-                Show today&apos;s routes on the map
+                Show routes on the map
               </label>
-              {updatedAt && (
+              {updatedAt && !isPast && (
                 <p className="text-muted-foreground text-xs">
                   Updated {updatedAt.toLocaleTimeString("en-IN")} · refreshes every 30 s
                 </p>
@@ -579,7 +653,7 @@ export function TrackingMap() {
                 </li>
               ) : (
                 filtered.map((employee) => {
-                  const state = dutyState(employee);
+                  const state = dutyState(employee, isPast);
                   const routeColor = ROUTE_COLORS[employees.indexOf(employee) % ROUTE_COLORS.length];
                   return (
                     <li key={employee.id}>
@@ -589,7 +663,7 @@ export function TrackingMap() {
                         onClick={() => {
                           setTrail(null);
                           setSelected(employee);
-                          setDate(todayIst());
+                          setDate(viewDate);
                           if (employee.lastLocation) {
                             map.current?.setView([employee.lastLocation.lat, employee.lastLocation.lng], 14);
                           }

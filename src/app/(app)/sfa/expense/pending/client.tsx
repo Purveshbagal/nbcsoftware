@@ -45,6 +45,52 @@ type EmployeeGroup = {
   totalAmount: number;
 };
 
+/** India-time calendar day (YYYY-MM-DD) of a date. */
+function istDay(value: string | Date) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function shiftDay(key: string, days: number) {
+  const d = new Date(`${key}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Same ranges as the employee page, so the link carries the choice over. */
+const DATE_RANGES = [
+  { key: "all", label: "All Dates" },
+  { key: "this-month", label: "This Month" },
+  { key: "previous-month", label: "Previous Month" },
+  { key: "last-30", label: "Last 30 Days" },
+  { key: "custom", label: "Custom" },
+] as const;
+
+function rangeDays(range: string, customFrom: string, customTo: string) {
+  const today = istDay(new Date());
+  const monthStart = `${today.slice(0, 7)}-01`;
+  switch (range) {
+    case "this-month":
+      return { from: monthStart, to: today };
+    case "previous-month": {
+      const last = shiftDay(monthStart, -1);
+      return { from: `${last.slice(0, 7)}-01`, to: last };
+    }
+    case "last-30":
+      return { from: shiftDay(today, -29), to: today };
+    case "custom":
+      return { from: customFrom, to: customTo };
+    default:
+      return { from: "", to: "" };
+  }
+}
+
 function inr(value: number) {
   return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -56,11 +102,28 @@ export default function PendingExpenseClient({
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterWorkPlan, setFilterWorkPlan] = useState<string>("all");
+  const [dateRange, setDateRange] = useState<string>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const days = rangeDays(dateRange, customFrom, customTo);
 
-  // Search applies to employees; the work plan filter applies to their expenses.
-  const searchedExpenses = expenses.filter((exp) =>
-    exp.employeeName.toLowerCase().includes(searchTerm.toLowerCase()),
-  );
+  // The employee page opens with the same date range.
+  const rangeQuery = (() => {
+    if (dateRange === "all") return "";
+    const params = new URLSearchParams({ range: dateRange });
+    if (dateRange === "custom") {
+      if (customFrom) params.set("from", customFrom);
+      if (customTo) params.set("to", customTo);
+    }
+    return `?${params}`;
+  })();
+
+  // Search and the date range pick the employees; the work plan filter applies to their expenses.
+  const searchedExpenses = expenses.filter((exp) => {
+    if (!exp.employeeName.toLowerCase().includes(searchTerm.toLowerCase())) return false;
+    const day = istDay(exp.expenseDate);
+    return (!days.from || day >= days.from) && (!days.to || day <= days.to);
+  });
   const filteredExpenses = searchedExpenses.filter(
     (exp) =>
       remainingOf(exp) > 0 &&
@@ -126,8 +189,8 @@ export default function PendingExpenseClient({
       </div>
 
       {/* Filters */}
-      <div className="mb-6 grid gap-4 md:grid-cols-3">
-        <div>
+      <div className="mb-6 flex flex-wrap items-center gap-4">
+        <div className="w-full sm:w-64">
           <Input
             placeholder="Search employee..."
             value={searchTerm}
@@ -139,8 +202,14 @@ export default function PendingExpenseClient({
             value={filterWorkPlan}
             onValueChange={(val) => setFilterWorkPlan(val ?? "all")}
           >
-            <SelectTrigger>
-              <SelectValue placeholder="Work Plan" />
+            <SelectTrigger className="min-w-40">
+              <SelectValue placeholder="Work Plan">
+                {(value: string) =>
+                  ({ all: "All Work Plans", headquarter: "Headquarter", "in-city": "Outstation", outstation: "Ex Station" })[
+                    value
+                  ] ?? value
+                }
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Work Plans</SelectItem>
@@ -150,6 +219,41 @@ export default function PendingExpenseClient({
             </SelectContent>
           </Select>
         </div>
+        <div>
+          <Select value={dateRange} onValueChange={(val) => setDateRange(val ?? "all")}>
+            <SelectTrigger className="min-w-40">
+              <SelectValue placeholder="Date">
+                {(value: string) => DATE_RANGES.find((r) => r.key === value)?.label ?? "All Dates"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {DATE_RANGES.map((r) => (
+                <SelectItem key={r.key} value={r.key}>
+                  {r.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {dateRange === "custom" && (
+          <div className="flex items-center gap-2 text-sm">
+            <Input
+              type="date"
+              value={customFrom}
+              onChange={(e) => setCustomFrom(e.target.value)}
+              className="w-40"
+              aria-label="From date"
+            />
+            <span className="text-muted-foreground">to</span>
+            <Input
+              type="date"
+              value={customTo}
+              onChange={(e) => setCustomTo(e.target.value)}
+              className="w-40"
+              aria-label="To date"
+            />
+          </div>
+        )}
       </div>
 
       {/* Grouped Expenses */}
@@ -163,7 +267,7 @@ export default function PendingExpenseClient({
             // Name and pending total only; the date-wise history opens on its own page.
             <Link
               key={employeeId}
-              href={`/sfa/expense/pending/${employeeId}`}
+              href={`/sfa/expense/pending/${employeeId}${rangeQuery}`}
               className="flex items-center justify-between gap-4 rounded-lg border p-4 transition-colors hover:bg-muted/50"
             >
               <h3 className="text-lg font-semibold">{data.employeeName}</h3>

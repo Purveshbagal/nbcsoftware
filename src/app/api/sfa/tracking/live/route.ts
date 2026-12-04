@@ -25,13 +25,20 @@ export type LiveEmployee = {
 /** Enough to follow the roads at city zoom without shipping every fix. */
 const TRAIL_MIN_METERS = 25;
 
-/** Every employee with app access, where they last were, and today's duty state. */
+/**
+ * Every employee with app access, where they last were, and the day's duty
+ * state. `?date=YYYY-MM-DD` shows an earlier day: the route of that day, and
+ * the last fix of that day as the position.
+ */
 export async function GET(request: Request) {
   const auth = await requireAdmin(request);
   if (auth.error) return auth.error;
 
   await connectToDatabase();
   const today = istDateKey();
+  const dateParam = new URL(request.url).searchParams.get("date") ?? "";
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dateParam <= today ? dateParam : today;
+  const isToday = day === today;
 
   const employees = await EmployeeModel.find({ appAccessEnabled: true, isActive: { $ne: false } })
     .select("name designation zone lastLocation lastSeenAt")
@@ -49,17 +56,19 @@ export async function GET(request: Request) {
 
   const ids = employees.map((employee) => employee._id);
   const [attendance, visits, pings] = await Promise.all([
-    AttendanceModel.find({ employeeId: { $in: ids }, date: today })
+    AttendanceModel.find({ employeeId: { $in: ids }, date: day })
       .select("employeeId punchIn.at punchOut.at")
       .lean<{ employeeId: { toString(): string }; punchIn?: { at?: Date }; punchOut?: { at?: Date } }[]>(),
     VisitModel.aggregate<{ _id: string; count: number }>([
-      { $match: { visitDate: today, employeeName: { $in: employees.map((e) => e.name) } } },
+      { $match: { visitDate: day, employeeName: { $in: employees.map((e) => e.name) } } },
       { $group: { _id: "$employeeName", count: { $sum: 1 } } },
     ]),
-    LocationPingModel.find({ employeeId: { $in: ids }, date: today })
+    LocationPingModel.find({ employeeId: { $in: ids }, date: day })
       .sort({ at: 1 })
-      .select("employeeId lat lng accuracy at -_id")
-      .lean<{ employeeId: { toString(): string }; lat: number; lng: number; accuracy?: number; at: Date }[]>(),
+      .select("employeeId lat lng accuracy battery at -_id")
+      .lean<
+        { employeeId: { toString(): string }; lat: number; lng: number; accuracy?: number; battery?: number; at: Date }[]
+      >(),
   ]);
 
   const pingsById = new Map<string, typeof pings>();
@@ -75,8 +84,11 @@ export async function GET(request: Request) {
 
   const items: LiveEmployee[] = employees.map((employee) => {
     const id = employee._id.toString();
-    const location = employee.lastLocation;
-    const day = attendanceById.get(id);
+    const dayPings = pingsById.get(id) ?? [];
+    const lastPing = dayPings[dayPings.length - 1];
+    // An earlier day shows where they were at the end of that day.
+    const location = isToday ? employee.lastLocation : lastPing;
+    const attendanceRow = attendanceById.get(id);
     return {
       id,
       name: employee.name,
@@ -92,11 +104,17 @@ export async function GET(request: Request) {
               at: new Date(location.at).toISOString(),
             }
           : null,
-      lastSeenAt: employee.lastSeenAt ? new Date(employee.lastSeenAt).toISOString() : null,
-      punchInAt: day?.punchIn?.at ? new Date(day.punchIn.at).toISOString() : null,
-      punchOutAt: day?.punchOut?.at ? new Date(day.punchOut.at).toISOString() : null,
+      lastSeenAt: isToday
+        ? employee.lastSeenAt
+          ? new Date(employee.lastSeenAt).toISOString()
+          : null
+        : lastPing
+          ? new Date(lastPing.at).toISOString()
+          : null,
+      punchInAt: attendanceRow?.punchIn?.at ? new Date(attendanceRow.punchIn.at).toISOString() : null,
+      punchOutAt: attendanceRow?.punchOut?.at ? new Date(attendanceRow.punchOut.at).toISOString() : null,
       visitsToday: visitsByName.get(employee.name) ?? 0,
-      trail: thinTrail(pingsById.get(id) ?? [], TRAIL_MIN_METERS).map((p) => [
+      trail: thinTrail(dayPings, TRAIL_MIN_METERS).map((p) => [
         p.lat,
         p.lng,
         new Date(p.at).getTime(),
@@ -104,5 +122,5 @@ export async function GET(request: Request) {
     };
   });
 
-  return NextResponse.json({ today, items });
+  return NextResponse.json({ today, date: day, items });
 }
