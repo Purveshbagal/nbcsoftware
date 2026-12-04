@@ -15,6 +15,7 @@ import { orderSpecialities } from "@/lib/doctor-specialities";
 const doctorCategories = ["Important", "Super Important", "A"];
 
 const columns: Column[] = [
+  { key: "uinId", label: "UIN ID" },
   { key: "name", label: "Doctor Name" },
   { key: "qualification", label: "Qualification" },
   { key: "contactNo", label: "Mobile Number" },

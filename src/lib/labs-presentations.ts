@@ -27,10 +27,14 @@ export function forVisitDoctor(employeeId: string, doctorName: string) {
   };
 }
 
-/** The employee's own presentation, or null (also for bad ids / other people's). */
+/**
+ * A presentation the employee may change from the app: their own or the
+ * admin's (the same one everywhere, so a change shows in the admin panel and
+ * for everyone). Null for bad ids and other employees' presentations.
+ */
 export async function findOwnPresentation(id: string, employeeId: string) {
   if (!mongoose.isValidObjectId(id)) return null;
-  return PresentationModel.findOne({ _id: id, ownerEmployeeId: employeeId, isActive: { $ne: false } });
+  return PresentationModel.findOne({ _id: id, ...visibleToEmployee(employeeId) });
 }
 
 type SlideLike = { _id?: unknown; imageUrl?: string | null; imageData?: string | null; order?: number | null };

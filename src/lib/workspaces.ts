@@ -170,6 +170,7 @@ const fieldForceGroups: NavGroup[] = [
         ],
       },
       { title: "Doctors", url: "/sfa/people/doctors", icon: UserSearch },
+      { title: "Chemist / Hospital", url: "/sfa/people/chemists", icon: Store },
       { title: "Employees", url: "/sfa/people/employees", icon: Users },
       { title: "Doctor Approvals", url: "/sfa/doctor-approvals", icon: CircleCheckBig },
       { title: "Chemist / Hospital Approvals", url: "/sfa/firm-approvals", icon: Store },

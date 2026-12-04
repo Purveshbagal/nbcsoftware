@@ -28,7 +28,7 @@ export async function GET(request: Request, { params }: Ctx) {
 }
 
 /**
- * Edit your own presentation: rename, change doctor/description, or send
+ * Edit your own or the admin's presentation (it is the same one everywhere): rename, change doctor/description, or send
  * `slideIds` (the slides to keep, in order) to delete or reorder slides.
  */
 export async function PATCH(request: Request, { params }: Ctx) {
@@ -74,7 +74,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
   });
 }
 
-/** Delete your own presentation (hidden, the same as the admin's delete). */
+/** Delete your own or the admin's presentation (hidden, the same as the admin's delete). */
 export async function DELETE(request: Request, { params }: Ctx) {
   const auth = await requireEmployee(request);
   if (auth.error) return auth.error;

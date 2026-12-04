@@ -507,6 +507,7 @@ export function EntityTable({
   labelKey = "name",
   emptyMessage,
   readOnly = false,
+  canCreate = true,
   defaults = {},
   detailHref,
 }: {
@@ -520,6 +521,8 @@ export function EntityTable({
   labelKey?: string;
   emptyMessage?: string;
   readOnly?: boolean;
+  /** False hides "Add" while rows can still be edited and deleted. */
+  canCreate?: boolean;
   /** Values forced onto every create from this screen. */
   defaults?: Record<string, string>;
   detailHref?: string;
@@ -638,7 +641,7 @@ export function EntityTable({
             <Download />
             Export
           </Button>
-          {!readOnly && (
+          {!readOnly && canCreate && (
             <Button
               onClick={() => {
                 setEditing(null);

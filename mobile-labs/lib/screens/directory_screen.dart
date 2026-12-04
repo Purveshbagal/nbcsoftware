@@ -107,7 +107,7 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
                 ],
                 TextField(
                   decoration: InputDecoration(
-                    hintText: isDoctor ? "Search name, hospital or city" : "Search name, contact or city",
+                    hintText: isDoctor ? "Search name, UIN ID, hospital or city" : "Search name, contact or city",
                     prefixIcon: const Icon(Icons.search_rounded),
                   ),
                   onChanged: _search,
@@ -143,6 +143,7 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
                         ? [str(item["speciality"]), str(item["hospitalName"])].where((s) => s.isNotEmpty).join(" · ")
                         : [str(item["firmType"]), str(item["contactPerson"])].where((s) => s.isNotEmpty).join(" · ");
                     final phone = str(item["contactNo"]);
+                    final uin = isDoctor ? str(item["uinId"]) : "";
                     final approvalStatus = str(item["approvalStatus"]);
                     return Card(
                       child: ListTile(
@@ -155,7 +156,23 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
                             size: 20,
                           ),
                         ),
-                        title: Text(name, style: Theme.of(context).textTheme.titleMedium),
+                        title: Text.rich(
+                          TextSpan(
+                            text: name,
+                            children: [
+                              if (uin.isNotEmpty)
+                                TextSpan(
+                                  text: "  $uin",
+                                  style: const TextStyle(
+                                    color: AppTheme.indigo,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                         subtitle: Text([detail, str(item["city"])].where((s) => s.isNotEmpty).join("\n")),
                         trailing: widget.pickMode
                             ? const Icon(Icons.chevron_right_rounded)
@@ -194,6 +211,7 @@ class DoctorDetailsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = "${str(doctor["prefix"]).isEmpty ? "Dr" : doctor["prefix"]}. ${str(doctor["name"])}";
     final rows = <(String, String)>[
+      ("UIN ID", str(doctor["uinId"])),
       ("Speciality", str(doctor["speciality"])),
       ("Qualification", str(doctor["qualification"])),
       ("Category", str(doctor["category"])),
