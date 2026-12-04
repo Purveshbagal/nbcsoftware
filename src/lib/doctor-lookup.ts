@@ -13,7 +13,7 @@
  *   dental       no online register
  */
 import { findExistingDoctor, sameRegNo } from "@/lib/doctor-register";
-import { syncHomoeopathyRegister } from "@/lib/homoeopathy-register-sync";
+import { homoeopathySyncStatus, syncHomoeopathyRegister } from "@/lib/homoeopathy-register-sync";
 import { connectToDatabase } from "@/lib/mongodb";
 import HomoeopathyRegisterModel from "@/models/HomoeopathyRegister";
 
@@ -228,15 +228,30 @@ export async function lookupHomoeopathy(regNo: string): Promise<LookupResult> {
   if (!digits) return { results: [], existing: null };
 
   await connectToDatabase();
-  const rows = await HomoeopathyRegisterModel.find({ registrationNumber: digits })
-    .limit(5)
-    .lean<{ registrationNumber: string; name: string; validUntil?: string; address?: string }[]>();
+  const find = () =>
+    HomoeopathyRegisterModel.find({ registrationNumber: digits })
+      .limit(5)
+      .lean<{ registrationNumber: string; name: string; validUntil?: string; address?: string }[]>();
+  let rows = await find();
 
   // Nothing found and the list is not in the database yet (first start after
-  // a deploy): say so rather than "not found", and make sure it is loading.
+  // a deploy): load it now — waiting a little, as it usually takes seconds —
+  // and if it is still not there, say exactly why rather than "not found".
   if (!rows.length && (await HomoeopathyRegisterModel.estimatedDocumentCount()) === 0) {
-    void syncHomoeopathyRegister();
-    throw new RegisterUnavailable("The homoeopathy doctor list is being loaded on the server. Try again in a minute.");
+    await Promise.race([syncHomoeopathyRegister(), new Promise((resolve) => setTimeout(resolve, 20_000))]);
+    rows = await find();
+    if (!rows.length && (await HomoeopathyRegisterModel.estimatedDocumentCount()) === 0) {
+      const status = homoeopathySyncStatus();
+      const reason =
+        status.state === "missing-file" || status.state === "failed" || status.state === "locked"
+          ? ` (${status.state}: ${status.detail})`
+          : "";
+      throw new RegisterUnavailable(
+        status.state === "failed" || status.state === "missing-file"
+          ? `The homoeopathy doctor list could not be loaded on the server${reason}.`
+          : `The homoeopathy doctor list is being loaded on the server. Try again in a minute${reason}.`
+      );
+    }
   }
 
   const results: RegisterEntry[] = rows.map((r) => {
