@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Search,
+  BadgeCheck,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -711,6 +712,14 @@ export function EntityTable({
                         <Badge variant={BADGE_TONE[text.toLowerCase()] ?? "secondary"}>
                           {text}
                         </Badge>
+                      ) : column.verifiedKey && row[column.verifiedKey] ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          {text || "-"}
+                          <BadgeCheck
+                            className="size-4 shrink-0 text-green-600"
+                            aria-label="Verified"
+                          />
+                        </span>
                       ) : (
                         text || "-"
                       );

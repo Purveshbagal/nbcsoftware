@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, X, Eye, MapPin, Phone, Building2 } from "lucide-react";
+import { BadgeCheck, Check, X, Eye, MapPin, Phone, Building2 } from "lucide-react";
 
 type Doctor = {
   _id: string;
@@ -33,6 +33,8 @@ type Doctor = {
   createdAt: string;
   approvalStatus: "pending" | "approved" | "rejected";
   approvedAt?: string;
+  /** Filled from the registration-number Check and saved unchanged. */
+  registerVerified?: boolean;
 };
 
 export default function DoctorApprovalsPage() {
@@ -149,7 +151,17 @@ export default function DoctorApprovalsPage() {
               >
                 <div className="flex items-start justify-between mb-4">
                   <div>
-                    <h3 className="text-lg font-semibold">{doctor.name}</h3>
+                    <h3 className="flex items-center gap-1.5 text-lg font-semibold">
+                      {doctor.name}
+                      {doctor.registerVerified && (
+                        <BadgeCheck
+                          className="size-5 shrink-0 text-green-600"
+                          aria-label="Verified from the registration number"
+                        >
+                          <title>Verified: added from the registration number check</title>
+                        </BadgeCheck>
+                      )}
+                    </h3>
                     <p className="text-sm text-primary font-medium">UIN: {doctor.uinId}</p>
                   </div>
                   <span className={`text-xs font-semibold px-3 py-1 rounded-full ${

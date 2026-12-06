@@ -60,6 +60,16 @@ const doctorSchema = new Schema(
     approvedAt: { type: Date },
     source: { type: String, enum: ["web", "racer", "survey", ""], default: "" }, // Track where doctor was added
 
+    /**
+     * Green tick for the admin: true when the employee filled the doctor in
+     * from the registration-number Check and saved it without changing the
+     * name, or when an admin marked it verified.
+     */
+    registerVerified: { type: Boolean, default: false },
+    verificationSource: { type: String, enum: ["register-check", "admin", ""], default: "" },
+    verifiedBy: { username: { type: String }, name: { type: String } },
+    verifiedAt: { type: Date },
+
     isActive: { type: Boolean, default: true },
     createdBy: { username: { type: String }, name: { type: String } },
   },

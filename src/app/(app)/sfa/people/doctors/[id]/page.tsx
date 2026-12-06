@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isValidObjectId } from "mongoose";
-import { ArrowLeft, MapPin } from "lucide-react";
+import { ArrowLeft, BadgeCheck, MapPin } from "lucide-react";
 
+import { DoctorVerifyButton } from "@/components/sfa/doctor-verify-button";
 import { PageHeader } from "@/components/sfa/page-header";
 import { connectToDatabase } from "@/lib/mongodb";
 import DoctorModel from "@/models/Doctor";
@@ -53,12 +54,29 @@ export default async function DoctorProfilePage({
         Back to doctors
       </Link>
 
-      <PageHeader
-        title={`${doctor.prefix ? `${doctor.prefix} ` : ""}${doctor.name}`}
-        description={[doctor.doctorCode, doctor.uinId, doctor.qualification]
-          .filter(Boolean)
-          .join(" · ")}
-      />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <PageHeader
+          title={`${doctor.prefix ? `${doctor.prefix} ` : ""}${doctor.name}`}
+          description={[doctor.doctorCode, doctor.uinId, doctor.qualification]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+        {doctor.registerVerified ? (
+          <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+            <BadgeCheck className="size-5 text-green-600" />
+            <div>
+              <p className="font-semibold">Verified</p>
+              <p className="text-xs">
+                {doctor.verificationSource === "admin"
+                  ? `Marked by ${doctor.verifiedBy?.name ?? "admin"}`
+                  : `From registration number check by ${doctor.verifiedBy?.name ?? doctor.createdBy?.name ?? "employee"}`}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <DoctorVerifyButton doctorId={String(doctor._id)} />
+        )}
+      </div>
 
       <section className="rounded-xl border bg-card p-5">
         <h2 className="text-lg font-semibold">Basic information</h2>
@@ -122,6 +140,16 @@ export default async function DoctorProfilePage({
             value={doctor.approvedAt ? new Date(doctor.approvedAt).toLocaleString("en-IN") : ""}
           />
           <InfoField label="Source" value={doctor.source} />
+          <InfoField
+            label="Verified"
+            value={
+              doctor.registerVerified
+                ? `Yes${doctor.verificationSource === "admin" ? " (by admin)" : " (registration number check)"}`
+                : "No"
+            }
+          />
+          <InfoField label="Verified by" value={doctor.verifiedBy?.name} />
+          <InfoField label="Verified at" value={doctor.verifiedAt ? new Date(doctor.verifiedAt).toLocaleString("en-IN") : ""} />
           <InfoField label="Added by" value={doctor.createdBy?.name} />
           <InfoField label="Added by username" value={doctor.createdBy?.username} />
           <InfoField

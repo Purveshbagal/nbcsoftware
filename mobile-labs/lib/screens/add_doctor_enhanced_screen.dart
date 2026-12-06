@@ -39,6 +39,36 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
   bool _saving = false;
   bool _loadingLocation = false;
 
+  /// Text fields that registration lookup can fill in; still freely editable.
+  final _controllers = <String, TextEditingController>{};
+  bool _checkingReg = false;
+  /// Every degree the doctor holds; saved as "MBBS, DDV".
+  List<String> _qualifications = [];
+  /// Result line under "Check": (message, isSuccess).
+  (String, bool)? _regStatus;
+  /// Name and number the register Check filled in. The doctor is saved as
+  /// verified (green tick for the admin) only if both are unchanged.
+  String? _verifiedName;
+  String? _verifiedReg;
+
+  bool get _isRegisterVerified {
+    final name = _verifiedName, reg = _verifiedReg;
+    if (name == null || reg == null) return false;
+    return _controller("name").text.trim().toUpperCase() == name &&
+        _controller("registrationNumber").text.trim().toUpperCase() == reg;
+  }
+
+  TextEditingController _controller(String key) =>
+      _controllers.putIfAbsent(key, () => TextEditingController(text: (_values[key] as String?) ?? ""));
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -154,6 +184,7 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
+        controller: _controller(key),
         decoration: InputDecoration(labelText: required ? "$label *" : label),
         keyboardType: doctorName ? TextInputType.name : keyboard,
         maxLines: lines,
@@ -211,6 +242,468 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
           setState(() => _values[key] = v);
           onChanged?.call(v);
         },
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ NMC lookup
+
+  /// Look the registration number up in the medical register (via our API)
+  /// and fill in what it knows. Everything filled stays editable.
+  /// Which register the number belongs to. Councils reuse numbers (an MBBS
+  /// and a BHMS doctor can both be "56653"), so the employee must say which
+  /// kind of doctor this is before checking — only that register is searched.
+  static const _registerTypes = <String, String>{
+    "allopathy": "MBBS / MD / MS (Allopathy)",
+    "ayush": "BAMS / BUMS (Ayurveda / Unani)",
+    "homoeopathy": "BHMS (Homoeopathy)",
+    "dental": "BDS / MDS (Dental)",
+  };
+  String? _regType;
+
+  Future<void> _checkRegistration() async {
+    final regNo = _controller("registrationNumber").text.trim();
+    final type = _regType;
+    if (type == null) {
+      setState(() => _regStatus = ("Select the doctor's degree type first.", false));
+      return;
+    }
+    if (regNo.isEmpty) {
+      setState(() => _regStatus = ("Enter the registration number first.", false));
+      return;
+    }
+    if (type == "dental") {
+      setState(() => _regStatus = (
+        "The dental council has no online register to check. Please fill in the details manually.",
+        false,
+      ));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _checkingReg = true;
+      _regStatus = null;
+    });
+    try {
+      List<Json> results;
+      Map? existing;
+      String notFound;
+      switch (type) {
+        case "ayush":
+          final found = await _checkMcim(regNo);
+          if (!mounted) return;
+          results = found == null ? const [] : [found.$1];
+          existing = found?.$2;
+          notFound = "No Ayurveda / Unani (BAMS / BUMS) doctor found with this number in the MCIM register.";
+        case "homoeopathy":
+          final data = await ApiClient.instance.get("/doctors/lookup/homoeopathy", query: {"regNo": regNo});
+          results = _resultList(data);
+          existing = data["existing"] as Map?;
+          notFound = "No homoeopathy (BHMS) doctor found with this number in the Maharashtra Council of Homoeopathy list.";
+        default:
+          final data = await ApiClient.instance.get("/doctors/lookup", query: {"regNo": regNo});
+          results = _resultList(data);
+          existing = data["existing"] as Map?;
+          notFound = "No allopathy (MBBS / MD / MS) doctor found with this number in the NMC / MMC registers.";
+      }
+      if (!mounted) return;
+
+      if (existing != null) {
+        await _warnExisting(existing.cast<String, dynamic>());
+        if (!mounted) return;
+      }
+      if (results.isEmpty) {
+        setState(() => _regStatus = ("$notFound Check the number and degree type, or fill in the details manually.", false));
+        return;
+      }
+      final picked = results.length == 1 ? results.first : await _pickRegisterEntry(results);
+      if (picked == null || !mounted) return;
+      _applyRegisterEntry(picked);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _regStatus = (e.message, false));
+    } catch (_) {
+      if (mounted) setState(() => _regStatus = ("Could not check right now. Please fill in the details manually.", false));
+    } finally {
+      if (mounted) setState(() => _checkingReg = false);
+    }
+  }
+
+  /// Maharashtra Council of Indian Medicine (BAMS / BUMS). The council's page
+  /// asks a small sum before each search; the employee answers it here.
+  /// Returns the doctor (and a matching doctor already in the directory),
+  /// or null when not found / cancelled.
+  Future<(Json, Map?)?> _checkMcim(String regNo) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      Json start;
+      try {
+        start = await ApiClient.instance.post("/doctors/lookup/mcim", {});
+      } on ApiException catch (e) {
+        if (mounted) showError(context, e.message);
+        return null;
+      }
+      if (!mounted) return null;
+      final answer = await _askMcimQuestion(str(start["question"]), wrongBefore: attempt > 0);
+      if (answer == null || !mounted) return null;
+      try {
+        final data = await ApiClient.instance.post("/doctors/lookup/mcim", {
+          "state": start["state"],
+          "regNo": regNo,
+          "answer": answer,
+        });
+        final results = _resultList(data);
+        if (results.isEmpty || !mounted) return null;
+        final picked = results.length == 1 ? results.first : await _pickRegisterEntry(results);
+        return picked == null ? null : (picked, data["existing"] as Map?);
+      } on ApiException catch (e) {
+        // Wrong answer: ask a fresh question. Anything else: give up.
+        if (e.message.contains("answer was not accepted")) continue;
+        if (!e.message.startsWith("No Ayurveda") && mounted) showError(context, e.message);
+        return null;
+      }
+    }
+    return null;
+  }
+
+  List<Json> _resultList(Json data) =>
+      ((data["results"] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+
+  Future<String?> _askMcimQuestion(String question, {bool wrongBefore = false}) {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.spa_outlined, color: AppTheme.emerald),
+        title: const Text("Check Ayurveda / Unani register"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "${wrongBefore ? "That answer was not accepted. " : ""}"
+              "To search the MCIM register (BAMS / BUMS), answer this question:",
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Text("$question =", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(hintText: "Answer"),
+                    onSubmitted: (v) => Navigator.pop(context, v.trim()),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Skip")),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text("Search"),
+          ),
+        ],
+      ),
+    ).whenComplete(() => Future.delayed(const Duration(milliseconds: 500), controller.dispose));
+  }
+
+  Future<void> _warnExisting(Json existing) {
+    final pending = str(existing["approvalStatus"]) == "pending";
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.info_outline_rounded, color: AppTheme.amber),
+        title: const Text("Doctor already added"),
+        content: Text(
+          "${str(existing["name"])} with this registration number is already in the directory"
+          "${str(existing["uinId"]).isEmpty ? "" : " (UIN ${existing["uinId"]})"}"
+          "${pending ? " and is waiting for approval" : ""}.",
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("OK")),
+        ],
+      ),
+    );
+  }
+
+  /// The same number registered with more than one state council.
+  Future<Json?> _pickRegisterEntry(List<Json> results) {
+    return showModalBottomSheet<Json>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text("Choose the doctor", style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+            ),
+            for (final r in results)
+              ListTile(
+                leading: const Icon(Icons.badge_outlined, color: AppTheme.indigo),
+                title: Text(str(r["name"])),
+                subtitle: Text([str(r["council"]), str(r["qualification"])].where((x) => x.isNotEmpty).join(" · ")),
+                onTap: () => Navigator.pop(context, r),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _setText(String key, String value) {
+    if (value.isEmpty) return;
+    _controller(key).text = value;
+    _values[key] = value;
+  }
+
+  void _applyRegisterEntry(Json entry) {
+    final filled = <String>[];
+
+    final name = str(entry["name"])
+        .toUpperCase()
+        .replaceAll(RegExp(r"[^A-Z ]"), " ")
+        .replaceAll(RegExp(r"^(DR|DOCTOR)\s+"), "")
+        .replaceAll(RegExp(r" {2,}"), " ")
+        .trim();
+    if (name.isNotEmpty) {
+      _setText("name", name);
+      filled.add("name");
+    }
+    final reg = str(entry["registrationNumber"]).toUpperCase();
+    if (reg.isNotEmpty) _setText("registrationNumber", reg);
+    // Remember what the register gave: saved unchanged = verified.
+    final checkedReg = _controller("registrationNumber").text.trim().toUpperCase();
+    _verifiedName = name.isEmpty ? null : name;
+    _verifiedReg = checkedReg.isEmpty ? null : checkedReg;
+
+    final address = str(entry["address"]).toUpperCase();
+    if (address.isNotEmpty) {
+      _setText("clinicAddress", address);
+      filled.add("address");
+    }
+
+    // Degrees: primary first, then additional ones (latest last).
+    final primary = str(entry["qualification"]);
+    final extra = ((entry["additionalQualifications"] as List?) ?? const [])
+        .whereType<Map>()
+        .map((q) => str(q["qualification"]))
+        .where((q) => q.isNotEmpty)
+        .toList();
+    final degrees = [primary, ...extra].where((q) => q.isNotEmpty).toList();
+
+    final qualifications = _matchQualifications(degrees);
+    if (qualifications.isNotEmpty) filled.add("all degrees");
+    final speciality = _guessSpeciality(degrees);
+    if (speciality != null) filled.add("speciality");
+
+    setState(() {
+      if (qualifications.isNotEmpty) _qualifications = qualifications;
+      if (speciality != null) _values["speciality"] = speciality;
+      final council = str(entry["council"]);
+      final date = str(entry["registrationDate"]);
+      _regStatus = (
+        "Found: ${str(entry["name"])}"
+            "${council.isEmpty ? "" : " · $council"}"
+            "${date.isEmpty ? "" : " · Reg. $date"}"
+            "${str(entry["validUpto"]).isEmpty ? "" : " · Valid till ${entry["validUpto"]}"}"
+            "${degrees.isEmpty ? "" : "\nDegrees: ${degrees.join(", ")}"}"
+            "\nFilled ${filled.isEmpty ? "nothing" : filled.join(", ")}. Check and edit if needed; fill in the rest yourself."
+            "\nSaved with this name unchanged, the admin sees the doctor as verified.",
+        true,
+      );
+    });
+    if (entry["removed"] == true && mounted) {
+      showError(context, "Note: the register marks this registration as removed.");
+    }
+  }
+
+  static String _norm(String s) => s.toUpperCase().replaceAll(RegExp(r"[^A-Z0-9]"), "");
+
+  /// Long degree names in the register and the short forms qualification
+  /// lists usually use (both normalised: capitals and digits only).
+  static const _degreeAliases = <String, List<String>>{
+    "DIPDERMVEN": ["DDV", "DVD", "DVL", "DDVL", "DIPLOMAINDERMATOLOGY"],
+    "DIPDERMVENLEP": ["DDVL", "DVL", "DDV", "DVD"],
+    "DIPCHILDHEALTH": ["DCH"],
+    "DIPGYNOBST": ["DGO"],
+    "DIPOBSTGYN": ["DGO"],
+    "DIPOBSTGYNAE": ["DGO"],
+    "DIPGYNAEOBST": ["DGO"],
+    "DIPANAESTHESIOLOGY": ["DA"],
+    "MDDERMVENLEPROSY": ["MDDVL", "MDDERMATOLOGY", "MDSKINVD"],
+    "MDGENERALMEDICINE": ["MDMEDICINE", "MDGENMED"],
+    "MSGENERALSURGERY": ["MSSURGERY", "MSGENSURG"],
+    "DIPORTHO": ["DORTHO"],
+    "DIPANAES": ["DA"],
+    "DIPANAESTHESIA": ["DA"],
+    "DIPOPHTH": ["DOMS", "DO"],
+    "DIPOPHTHALMICMEDSURG": ["DOMS"],
+    "DIPPSYCHMED": ["DPM"],
+    "DIPTUBDIS": ["TDD"],
+    "DIPTUBCHESTDIS": ["TDD"],
+    "DIPCLINPATH": ["DCP"],
+    "DIPMEDRADIODIAG": ["DMRD"],
+    "DIPLARYNGOTOLOGY": ["DLO"],
+    "DIPOTORHINOLARYNGOLOGY": ["DLO"],
+  };
+
+  /// Every degree, each matched to the qualification list where possible
+  /// (exact, then known short forms, then a close match); a degree not in
+  /// the list is kept as written so nothing is lost.
+  List<String> _matchQualifications(List<String> degrees) {
+    final options = _masters["qualification"] ?? const <String>[];
+    final byNorm = {for (final o in options) _norm(o): o};
+    final out = <String>[];
+    for (final degree in degrees) {
+      final n = _norm(degree);
+      if (n.isEmpty) continue;
+      String? match = byNorm[n];
+      match ??= (_degreeAliases[n] ?? const <String>[]).map((a) => byNorm[a]).whereType<String>().firstOrNull;
+      if (match == null && n.length >= 4) {
+        for (final o in options) {
+          final on = _norm(o);
+          if (on.length >= 4 && (on.startsWith(n) || n.startsWith(on))) {
+            match = o;
+            break;
+          }
+        }
+      }
+      final value = match ?? degree.toUpperCase();
+      if (!out.contains(value)) out.add(value);
+    }
+    return out;
+  }
+
+  /// Speciality hints in degree names, most specific first.
+  static const _specialityHints = <(String, List<String>)>[
+    (r"DERM|DVL|DDV|VENER|LEPRO|SKIN", ["DERMA", "SKIN"]),
+    (r"ORTH", ["ORTHO"]),
+    (r"PAED|PEDIA|\bDCH\b|CHILD", ["PAED", "PEDIA", "CHILD"]),
+    (r"GYN|OBST|\bDGO\b|\bOBG", ["GYN", "OBST", "OBG"]),
+    (r"OPHTH|\bDOMS\b|\bEYE", ["OPHTH", "EYE"]),
+    (r"\bENT\b|\bDLO\b|OTO", ["ENT", "OTO"]),
+    (r"ANAES|ANES|\bDA\b", ["ANAES", "ANES"]),
+    (r"PSYCH|\bDPM\b", ["PSYCH"]),
+    (r"CARDI", ["CARDIO"]),
+    (r"NEURO", ["NEURO"]),
+    (r"NEPHRO", ["NEPHRO"]),
+    (r"GASTRO", ["GASTRO"]),
+    (r"UROLOG|\bMCH\b.*URO", ["URO"]),
+    (r"ONCO|CANCER", ["ONCO"]),
+    (r"RADIO|\bDMRD\b|\bDMRE\b", ["RADIO"]),
+    (r"PATHO|\bDCP\b", ["PATHO"]),
+    (r"CHEST|PULMO|\bTDD\b|\bTB\b|RESPIR", ["CHEST", "PULMO"]),
+    (r"DIABET|ENDOCRIN", ["DIABET", "ENDOCRIN"]),
+    (r"\bBDS\b|\bMDS\b|DENT", ["DENT"]),
+    (r"\bBAMS\b|AYUR", ["AYUR", "BAMS"]),
+    (r"\bBHMS\b|HOMOEO|HOMEO", ["HOMOEO", "HOMEO", "BHMS"]),
+    (r"\bBUMS\b|UNANI", ["UNANI"]),
+    (r"SURG|\bMS\b", ["SURG"]),
+    (r"\bMD\b|MEDICINE", ["PHYSICIAN", "MEDICINE"]),
+    (r"\bMBBS\b", ["GENERAL PRACT", "GP", "FAMILY", "MBBS"]),
+  ];
+
+  /// Guess the speciality from the degrees, only ever choosing one that is in
+  /// the speciality list. Extra degrees (the specialisation) count first.
+  String? _guessSpeciality(List<String> degrees) {
+    final options = _masters["doctor-speciality"] ?? const <String>[];
+    if (options.isEmpty || degrees.isEmpty) return null;
+    // "M.S.(E.N.T.)" → "MS(ENT)", so the word patterns below match.
+    final texts = [...degrees.skip(1).toList().reversed, degrees.first]
+        .map((d) => d.toUpperCase().replaceAll(".", ""));
+    for (final t in texts) {
+      for (final (pattern, keywords) in _specialityHints) {
+        if (!RegExp(pattern).hasMatch(t)) continue;
+        for (final k in keywords) {
+          for (final o in options) {
+            if (o.toUpperCase().contains(k)) return o;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  Widget _registrationField() {
+    final status = _regStatus;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Compulsory before Check: decides which council's register is
+          // searched, so a number shared by two councils can't fill in the
+          // wrong doctor.
+          PickerField(
+            label: "Degree type (for Check)",
+            value: _regType == null ? null : _registerTypes[_regType],
+            options: _registerTypes.values.toList(),
+            icon: Icons.school_outlined,
+            onChanged: (label) => setState(() {
+              _regType = _registerTypes.entries.firstWhere((e) => e.value == label).key;
+              _regStatus = null;
+            }),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _controller("registrationNumber"),
+            decoration: const InputDecoration(
+              labelText: "Registration Number",
+              helperText: "Choose the degree type, enter the number, then tap Check",
+            ),
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: const [UpperCaseFormatter()],
+            textInputAction: TextInputAction.search,
+            onFieldSubmitted: (_) => _checkRegistration(),
+            onChanged: (v) => _values["registrationNumber"] = v.trim(),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              visualDensity: VisualDensity.compact,
+            ),
+            // Disabled until the degree type is chosen.
+            onPressed: _checkingReg || _regType == null ? null : _checkRegistration,
+            icon: _checkingReg
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.manage_search_rounded, size: 18),
+            label: Text(_checkingReg ? "Checking..." : "Check"),
+          ),
+          if (status != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: status.$2 ? Colors.green.shade50 : Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: status.$2 ? Colors.green.shade200 : Colors.orange.shade200),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    status.$2 ? Icons.verified_rounded : Icons.info_outline_rounded,
+                    size: 18,
+                    color: status.$2 ? Colors.green.shade700 : Colors.orange.shade800,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(status.$1, style: const TextStyle(fontSize: 12))),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -308,7 +801,8 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     // Validate required dropdowns
-    if (_values["qualification"] == null || (_values["qualification"] as String).isEmpty) {
+    _values["qualification"] = _qualifications.join(", ");
+    if (_qualifications.isEmpty) {
       showError(context, "Please select a qualification");
       return;
     }
@@ -322,6 +816,8 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
       final payload = {
         ..._values,
         "source": "racer", // Mark as coming from Racer app
+        // Name and number exactly as the register Check filled them in.
+        "registerVerified": _isRegisterVerified,
         "bankDetails": _bankDetails,
         "documents": _documents.map((d) => d['data']).toList(),
       };
@@ -380,11 +876,21 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
               ),
             ),
 
-            // Basic Info
+            // Basic Info — registration number first: "Check" fills the rest.
+            _registrationField(),
             _text("name", "Doctor Name", required: true, doctorName: true),
             _text("contactNo", "Mobile Number", required: true, keyboard: TextInputType.phone),
-            _text("registrationNumber", "Registration Number"),
-            _pick("qualification", "Qualification", "qualification"),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: MultiPickerField(
+                label: "Qualification (all degrees) *",
+                values: _qualifications,
+                // Degrees from the register that are not in the list stay
+                // selectable, so they can be kept or removed like the others.
+                options: {...?_masters["qualification"], ..._qualifications}.toList(),
+                onChanged: (v) => setState(() => _qualifications = v),
+              ),
+            ),
             _pick("speciality", "Speciality", "doctor-speciality"),
             _pick("category", "Category", "doctor-category", fallback: const ["Important", "Super Important", "A"]),
             _pick("gender", "Gender", "", fallback: const ["Male", "Female", "Other"]),

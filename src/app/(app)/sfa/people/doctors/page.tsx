@@ -16,7 +16,7 @@ const doctorCategories = ["Important", "Super Important", "A"];
 
 const columns: Column[] = [
   { key: "uinId", label: "UIN ID" },
-  { key: "name", label: "Doctor Name" },
+  { key: "name", label: "Doctor Name", verifiedKey: "registerVerified" },
   { key: "qualification", label: "Qualification" },
   { key: "contactNo", label: "Mobile Number" },
   { key: "hospitalName", label: "Hospital Name" },
@@ -52,6 +52,7 @@ export default async function DoctorsPage() {
   const rows = toPlainRows(docs).map((row) => ({
     ...row,
     addedBy: String((row.createdBy as { name?: string } | undefined)?.name ?? ""),
+    verified: row.registerVerified ? "Verified" : "Not verified",
   }));
   const employeeOptions = [...new Set(employees.map(({ name }) => name).filter(Boolean))];
   const qualificationOptions = qualifications.map(({ name }) => name);
@@ -161,6 +162,7 @@ export default async function DoctorsPage() {
           { key: "category", label: "Category", options: doctorCategories },
           { key: "city", label: "City", options: distinctValues(rows, "city") },
           { key: "addedBy", label: "Employee", options: employeeOptions },
+          { key: "verified", label: "Verified", options: ["Verified", "Not verified"] },
         ]}
       />
     </div>

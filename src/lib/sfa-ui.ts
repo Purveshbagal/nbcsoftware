@@ -19,6 +19,8 @@ export type Column = {
   type?: ColumnType;
   /** Hidden on narrow screens when true. */
   secondary?: boolean;
+  /** Row field that, when true, puts a green "verified" tick after the text. */
+  verifiedKey?: string;
   /** Custom render function (client-side only) */
   render?: (row: EntityRow) => React.ReactNode;
 };

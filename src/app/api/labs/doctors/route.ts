@@ -158,6 +158,10 @@ export async function POST(request: Request) {
   }
   if (!["male", "female", "other"].includes(doc.gender as string)) doc.gender = "";
 
+  // The app sends `registerVerified` only when the name came from the
+  // registration-number Check and was not changed afterwards.
+  const verified = body.registerVerified === true && Boolean(doc.registrationNumber);
+
   // For Racer app: Generate UIN ID and set pending approval status
   let uinId;
   let approvalStatus = "";
@@ -176,6 +180,14 @@ export async function POST(request: Request) {
     source,
     uinId,
     approvalStatus,
+    ...(verified
+      ? {
+          registerVerified: true,
+          verificationSource: "register-check",
+          verifiedBy: { username: employee.username, name: employee.name },
+          verifiedAt: new Date(),
+        }
+      : {}),
   });
 
   return NextResponse.json({ item }, { status: 201 });

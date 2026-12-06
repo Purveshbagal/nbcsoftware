@@ -45,9 +45,11 @@ class NbcLabsApp extends StatelessWidget {
 /// the screen, so text, icons, cards and buttons grow in proportion instead
 /// of staying phone-sized and stretching across a wide screen.
 class _TabletScale extends StatelessWidget {
-  /// Width (dp) the layout is designed around.
-  static const designWidth = 480.0;
-  static const maxScale = 1.6;
+  /// Width (dp) the layout is designed around. Larger = less enlargement.
+  static const designWidth = 600.0;
+  /// At most this much bigger than on a phone: a gentle step up, not a zoom.
+  /// (1.6 made everything far too large on 10" tablets.)
+  static const maxScale = 1.2;
   final Widget child;
   const _TabletScale({required this.child});
 

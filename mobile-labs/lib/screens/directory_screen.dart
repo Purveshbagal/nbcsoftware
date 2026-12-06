@@ -5,6 +5,7 @@ import "package:url_launcher/url_launcher.dart";
 
 import "../app_theme.dart";
 import "../services/api_client.dart";
+import "../widgets/address_fields.dart";
 import "../widgets/common.dart";
 import "add_doctor_enhanced_screen.dart";
 
@@ -253,7 +254,7 @@ class AddContactScreen extends StatefulWidget {
 
 class _AddContactScreenState extends State<AddContactScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _values = <String, String>{};
+  final _values = <String, dynamic>{};
   Map<String, List<String>> _masters = {};
   bool _saving = false;
   // Firm form: "Select doctor" — label shown in the picker → doctor id.
@@ -316,21 +317,37 @@ class _AddContactScreenState extends State<AddContactScreen> {
     );
   }
 
-  Widget _pick(String key, String label, String master, {List<String> fallback = const []}) {
+  Widget _pick(String key, String label, String master, {List<String> fallback = const [], bool required = false}) {
     final options = _masters[master]?.isNotEmpty == true ? _masters[master]! : fallback;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: PickerField(
         label: label,
-        value: _values[key],
+        value: _values[key] as String?,
         options: options,
+        required: required,
         onChanged: (v) => setState(() => _values[key] = v),
       ),
     );
   }
 
+  /// Section heading, the same as on the Add Doctor form.
+  Widget _section(String title, {bool first = false}) => Padding(
+        padding: EdgeInsets.only(top: first ? 0 : 8, bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!first) ...[const Divider(), const SizedBox(height: 8)],
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+          ],
+        ),
+      );
+
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      showError(context, "Please fill in the required fields.");
+      return;
+    }
     setState(() => _saving = true);
     try {
       final data = await ApiClient.instance.post(_isDoctor ? "/doctors" : "/firms", {
@@ -366,35 +383,65 @@ class _AddContactScreenState extends State<AddContactScreen> {
               _text("contactNo", "Mobile", keyboard: TextInputType.phone),
               _text("email", "Email", keyboard: TextInputType.emailAddress),
               _text("clinicAddress", "Clinic address", lines: 2),
+              _text("city", "City"),
+              _text("pincode", "PIN code", keyboard: TextInputType.number),
             ] else ...[
-              _text("name", "Firm name", required: true),
-              _pick("firmType", "Type", "firm-type", fallback: const ["Chemist", "Hospital", "Stockist", "Distributor"]),
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: AppTheme.indigo.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppTheme.indigo.withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.info_outline, color: AppTheme.indigo, size: 20),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        "Chemist / hospital will be pending admin approval.",
+                        style: TextStyle(fontSize: 12, color: AppTheme.navy),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              _section("Firm Information", first: true),
+              _text("name", "Firm Name", required: true),
+              _pick("firmType", "Type", "firm-type",
+                  fallback: const ["Chemist", "Hospital", "Stockist", "Distributor"], required: true),
               _pick("firmCategory", "Category", "firm-category"),
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _loadingDoctors
                     ? const InputDecorator(
-                        decoration: InputDecoration(labelText: "Select doctor"),
+                        decoration: InputDecoration(labelText: "Linked Doctors"),
                         child: Text("Loading doctors..."),
                       )
                     : MultiPickerField(
-                        label: "Select doctor",
+                        label: "Linked Doctors",
                         values: _pickedDoctors,
                         options: _doctorIdByLabel.keys.toList(),
                         onChanged: (v) => setState(() => _pickedDoctors = v),
                       ),
               ),
-              _text("contactPerson", "Contact person"),
-              _text("contactNo", "Mobile", keyboard: TextInputType.phone),
+
+              _section("Contact Information"),
+              _text("contactPerson", "Contact Person"),
+              _text("contactNo", "Mobile Number", keyboard: TextInputType.phone),
               _text("email", "Email", keyboard: TextInputType.emailAddress),
-              _text("address", "Address", lines: 2),
-              _text("gstin", "GSTIN", keyboard: TextInputType.text),
-              _text("drugLicenseNumber", "Drug licence no.", keyboard: TextInputType.text),
+
+              _section("Address Information"),
+              AddressFields(values: _values),
+
+              _section("Licence & Tax Details"),
+              _text("drugLicenseNumber", "Drug Licence No."),
+              _text("gstin", "GSTIN"),
             ],
-            _text("city", "City"),
-            _text("pincode", "PIN code", keyboard: TextInputType.number),
             const SizedBox(height: 8),
-            BusyButton(label: "Save", busy: _saving, onPressed: _save),
+            BusyButton(label: _isDoctor ? "Save" : "Save Chemist / Hospital", busy: _saving, onPressed: _save),
           ],
         ),
       ),
