@@ -17,17 +17,6 @@ export function visibleToEmployee(employeeId: string) {
 }
 
 /**
- * For closing a visit with `doctorName`: the admin's presentations plus the
- * employee's own ones assigned to that doctor.
- */
-export function forVisitDoctor(employeeId: string, doctorName: string) {
-  return {
-    isActive: { $ne: false },
-    $or: [...NO_OWNER, { ownerEmployeeId: employeeId, assignedTo: doctorName }],
-  };
-}
-
-/**
  * A presentation the employee may change from the app: their own or the
  * admin's (the same one everywhere, so a change shows in the admin panel and
  * for everyone). Null for bad ids and other employees' presentations.

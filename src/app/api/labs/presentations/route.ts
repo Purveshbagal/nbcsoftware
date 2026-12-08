@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireEmployee } from "@/lib/labs-auth";
-import { forVisitDoctor, presentationJson, visibleToEmployee, type PresentationLike } from "@/lib/labs-presentations";
+import { presentationJson, visibleToEmployee, type PresentationLike } from "@/lib/labs-presentations";
 import { readJsonBody } from "@/lib/read-json";
 import DoctorModel from "@/models/Doctor";
 import PresentationModel from "@/models/Presentation";
@@ -9,9 +9,9 @@ import PresentationModel from "@/models/Presentation";
 /**
  * Presentations for the app.
  * - `?mine=1`: only the ones this employee created (More → Presentation).
- * - `?doctor=<name>`: for closing a visit — the admin's presentations plus the
- *   employee's own ones assigned to that doctor.
- * - otherwise: everything the employee may see.
+ * - otherwise (also when closing a visit, `?doctor=<name>`): the admin's
+ *   presentations plus every one this employee created — shown for every
+ *   doctor, not only the doctor it was first made for.
  * Another employee's presentations are never returned.
  */
 export async function GET(request: Request) {
@@ -20,14 +20,11 @@ export async function GET(request: Request) {
   const { employee } = auth;
 
   const params = new URL(request.url).searchParams;
-  const doctor = params.get("doctor")?.trim();
 
   const query =
     params.get("mine") === "1"
       ? { isActive: { $ne: false }, ownerEmployeeId: employee.employeeId }
-      : doctor
-        ? forVisitDoctor(employee.employeeId, doctor)
-        : visibleToEmployee(employee.employeeId);
+      : visibleToEmployee(employee.employeeId);
 
   const rows = await PresentationModel.find(query)
     .sort({ date: -1, createdAt: -1 })
@@ -40,7 +37,11 @@ export async function GET(request: Request) {
   });
 }
 
-/** An employee creates their own presentation, assigned to one doctor. */
+/**
+ * An employee creates their own presentation. It shows for every doctor; a
+ * doctor may still be named (it was made with them in mind), otherwise it is
+ * marked "All doctors".
+ */
 export async function POST(request: Request) {
   const auth = await requireEmployee(request);
   if (auth.error) return auth.error;
@@ -59,14 +60,13 @@ export async function POST(request: Request) {
       .catch(() => null);
     if (doctor) doctorName = doctor.name;
   }
-  if (!doctorName) return NextResponse.json({ error: "Select the doctor this presentation is for" }, { status: 400 });
-
   const now = new Date();
   const presentation = await PresentationModel.create({
     title,
     description: String(body?.description ?? "").trim(),
+    // The model allows "Employee" | "Doctor" only; "All doctors" says it is for everyone.
     assigningType: "Doctor",
-    assignedTo: doctorName,
+    assignedTo: doctorName || "All doctors",
     assignedToId: doctorId,
     division: employee.division,
     date: now,
