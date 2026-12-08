@@ -29,12 +29,21 @@ export async function POST(request: Request, { params }: Ctx) {
   const valid = urls.filter((u) => known.has(u));
   if (!valid.length) return NextResponse.json({ error: "Those images are no longer in the gallery" }, { status: 400 });
 
+  // A picture already in this presentation is never added a second time.
+  const existing = new Set(
+    (presentation.slides as { imageUrl?: string | null }[]).map((slide) => slide.imageUrl ?? "")
+  );
+  const fresh = valid.filter((u) => !existing.has(u));
+  if (!fresh.length) {
+    return NextResponse.json({ error: "These images are already in this presentation" }, { status: 400 });
+  }
+
   const start = presentation.slides.length;
   const now = new Date();
-  for (const [i, imageUrl] of valid.entries()) {
+  for (const [i, imageUrl] of fresh.entries()) {
     presentation.slides.push({ imageUrl, order: start + i + 1, uploadedAt: now });
   }
-  if (!presentation.coverImage) presentation.coverImage = valid[0];
+  if (!presentation.coverImage) presentation.coverImage = fresh[0];
   presentation.updatedBy = { username: employee.username, name: employee.name };
   await presentation.save();
 

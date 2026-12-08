@@ -685,7 +685,7 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: status.$2 ? Colors.green.shade50 : Colors.orange.shade50,
+                color: status.$2 ? AppTheme.emeraldSoft : AppTheme.amberSoft,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: status.$2 ? Colors.green.shade200 : Colors.orange.shade200),
               ),
@@ -862,14 +862,14 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: AppTheme.indigo.withValues(alpha: 0.3)),
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(Icons.info_outline, color: AppTheme.indigo, size: 20),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       "Doctor will be pending approval. UIN ID will be auto-generated.",
-                      style: TextStyle(fontSize: 12, color: AppTheme.navy),
+                      style: TextStyle(fontSize: 12, color: AppTheme.ink),
                     ),
                   ),
                 ],
@@ -945,7 +945,7 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
                 padding: const EdgeInsets.all(12),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: Colors.green.shade50,
+                  color: AppTheme.emeraldSoft,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: Colors.green.shade200),
                 ),

@@ -4,6 +4,7 @@ import { loadEmployeeNames } from "@/lib/master-options";
 import { connectToDatabase } from "@/lib/mongodb";
 import { type Column, type EntityRow } from "@/lib/sfa-ui";
 import { loadWorkPlans, WORK_PLAN_LABELS, workPlanFor } from "@/lib/visit-work-plan";
+import { autoCloseMissedVisits } from "@/lib/visit-auto-close";
 import VisitModel from "@/models/Visit";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ const columns: Column[] = [
   { key: "employeeName", label: "Employee Name" },
   { key: "visitDate", label: "Date", type: "date" },
   { key: "status", label: "Status", type: "badge" },
+  { key: "reason", label: "Skip Reason" },
 ];
 
 type VisitListDoc = {
@@ -27,14 +29,18 @@ type VisitListDoc = {
   employeeId?: unknown;
   visitDate?: string;
   status?: string;
+  skippedReason?: string;
+  autoClosed?: boolean;
 };
 
 export default async function DoctorVisitsPage() {
   await connectToDatabase();
+  // Planned / open visits from earlier days close as skipped first.
+  await autoCloseMissedVisits();
 
   const [docs, employees] = await Promise.all([
     VisitModel.find({ visitType: "doctor" })
-      .select("visitCode doctor city employeeName employeeId visitDate status")
+      .select("visitCode doctor city employeeName employeeId visitDate plannedDate status skippedReason autoClosed")
       .sort({ visitDate: -1, createdAt: -1 })
       .lean<VisitListDoc[]>(),
     loadEmployeeNames(),
@@ -51,6 +57,7 @@ export default async function DoctorVisitsPage() {
     employeeName: visit.employeeName ?? "",
     visitDate: visit.visitDate ?? "",
     status: visit.status ?? "",
+    reason: visit.skippedReason || (visit.status === "skipped" && visit.autoClosed ? "Waiting for reason" : ""),
   }));
 
   return (

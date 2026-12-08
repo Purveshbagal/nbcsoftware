@@ -4,7 +4,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { generateReceiptPdf } from "@/lib/receipt-pdf";
 import PaymentModel from "@/models/Payment";
-import RegistrationModel from "@/models/Registration";
+import { paymentDoctorDetails } from "@/lib/payment-doctor";
 
 export async function GET(
   request: Request,
@@ -39,17 +39,15 @@ export async function GET(
     );
   }
 
-  const registration = await RegistrationModel.findOne({
-    doctorId: payment.doctorId,
-  });
+  // Hospital and address from the registration, or from the Racer / Survey doctor.
+  const doctor = await paymentDoctorDetails(payment.doctorId);
 
   const pdfBytes = await generateReceiptPdf({
     receiptNumber: payment.receiptNumber ?? "",
     paidAt: payment.paidAt,
     doctorName: payment.doctorName,
-    hospitalName: registration?.hospitalName ?? undefined,
-    address:
-      registration?.hospitalAddress || registration?.doctorAddress || undefined,
+    hospitalName: doctor.hospitalName,
+    address: doctor.address,
     surveyFormNo: payment.surveyFormNo ?? "",
     productName: payment.productName,
     amount: payment.amount,

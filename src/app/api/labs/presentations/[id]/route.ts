@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { requireEmployee } from "@/lib/labs-auth";
 import {
   findOwnPresentation,
+  LIST_PROJECTION,
   presentationJson,
   slideSrc,
   visibleToEmployee,
@@ -22,7 +23,11 @@ export async function GET(request: Request, { params }: Ctx) {
   const { id } = await params;
   if (!mongoose.isValidObjectId(id)) return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
 
-  const p = await PresentationModel.findOne({ _id: id, ...visibleToEmployee(auth.employee.employeeId) }).lean<PresentationLike | null>();
+  // Slide pictures are not sent inline: each slide gets a URL the app loads
+  // (and caches) separately, so this answer stays small and fast.
+  const p = await PresentationModel.findOne({ _id: id, ...visibleToEmployee(auth.employee.employeeId) })
+    .select(LIST_PROJECTION)
+    .lean<PresentationLike | null>();
   if (!p) return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
   return NextResponse.json({ presentation: presentationJson(p, auth.employee.employeeId, true) });
 }

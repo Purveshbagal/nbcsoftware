@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/sfa/page-header";
 import { loadEmployeeNames, loadFirmNames, loadMasterOptions } from "@/lib/master-options";
 import { connectToDatabase } from "@/lib/mongodb";
 import { toPlainRows, type Column, type Field } from "@/lib/sfa-ui";
+import { autoCloseMissedVisits } from "@/lib/visit-auto-close";
 import VisitModel from "@/models/Visit";
 
 const columns: Column[] = [
@@ -16,10 +17,13 @@ const columns: Column[] = [
   { key: "pobValue", label: "POB Value", type: "currency", secondary: true },
   { key: "createdAt", label: "Created Date", type: "date", secondary: true },
   { key: "status", label: "Status", type: "badge" },
+  { key: "reason", label: "Skip Reason" },
 ];
 
 export default async function FirmVisitsPage() {
   await connectToDatabase();
+  // Planned / open visits from earlier days close as skipped first.
+  await autoCloseMissedVisits();
 
   const [docs, masters, employees, firms] = await Promise.all([
     VisitModel.find({ visitType: "firm" }).sort({ visitDate: -1 }).lean(),
@@ -28,7 +32,12 @@ export default async function FirmVisitsPage() {
     loadFirmNames(),
   ]);
 
-  const rows = toPlainRows(docs);
+  const rows = toPlainRows(docs).map((row) => ({
+    ...row,
+    reason:
+      String(row.skippedReason ?? "") ||
+      (row.status === "skipped" && row.autoClosed ? "Waiting for reason" : ""),
+  }));
 
   const fields: Field[] = [
     { key: "visitCode", label: "Visit ID", section: "Visit" },

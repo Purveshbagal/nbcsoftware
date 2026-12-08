@@ -5,6 +5,10 @@ export async function register() {
     const { startChatScheduler } = await import("@/lib/chat-scheduler");
     startChatScheduler();
 
+    // Planned / open visits not done by midnight close as "skipped".
+    const { startVisitAutoClose } = await import("@/lib/visit-auto-close");
+    startVisitAutoClose();
+
     // Load the BHMS doctor list into the database when a deploy brings a new
     // one. In the background: the server starts serving straight away.
     const { syncHomoeopathyRegister } = await import("@/lib/homoeopathy-register-sync");

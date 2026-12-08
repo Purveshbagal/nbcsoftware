@@ -25,42 +25,47 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
   bool _loading = true;
   bool _saving = false;
 
-  // ------------------------------------------------------------ city filter
+  // ------------------------------------------------------------ taluka filter
 
-  static const _allCities = "All cities";
-  String _city = _allCities;
+  static const _allTalukas = "All talukas";
+  /// Every taluka the admin added under Set Village (location masters).
+  List<String> _talukas = const [];
+  String _taluka = _allTalukas;
+  /// Villages of the chosen taluka (upper case), for doctors whose address
+  /// names only the village.
+  Set<String> _talukaVillages = const {};
+  bool _loadingVillages = false;
 
   static String _clean(Object? v) => (v ?? "").toString().trim();
+  static String _key(Object? v) => _clean(v).toUpperCase();
 
-  /// Where a doctor / firm is: city, else village, else taluka.
+  /// Where a doctor / firm is, for its label: village, else city, else taluka.
   static String _placeOf(dynamic item) {
-    for (final key in ["city", "village", "taluka"]) {
+    for (final key in ["village", "city", "taluka"]) {
       final v = _clean(item[key]);
       if (v.isNotEmpty) return v;
     }
     return "";
   }
 
-  /// Every city (or village / taluka) the doctors and chemists are in, A–Z.
-  List<String> get _cityOptions {
-    final seen = <String, String>{};
-    for (final item in [..._doctors, ..._firms]) {
-      final place = _placeOf(item);
-      if (place.isNotEmpty) seen.putIfAbsent(place.toUpperCase(), () => place.toUpperCase());
+  /// In the chosen taluka: the address's taluka is it, or its village / city
+  /// is the taluka itself or one of the taluka's villages.
+  bool _inTaluka(dynamic item) {
+    if (_taluka == _allTalukas) return true;
+    final taluka = _taluka.toUpperCase();
+    if (_key(item["taluka"]) == taluka) return true;
+    // A doctor filed under another taluka is not this taluka's, even if a
+    // village of the same name exists here.
+    if (_key(item["taluka"]).isNotEmpty) return false;
+    for (final field in ["village", "city"]) {
+      final place = _key(item[field]);
+      if (place.isNotEmpty && (place == taluka || _talukaVillages.contains(place))) return true;
     }
-    final list = seen.values.toList()..sort();
-    return [_allCities, ...list];
+    return false;
   }
 
-  /// In the chosen city: its city, village, taluka or district matches.
-  bool _inCity(dynamic item) {
-    if (_city == _allCities) return true;
-    final wanted = _city.toUpperCase();
-    return ["city", "village", "taluka", "district"].any((k) => _clean(item[k]).toUpperCase() == wanted);
-  }
-
-  List<dynamic> get _shownDoctors => _doctors.where(_inCity).toList();
-  List<dynamic> get _shownFirms => _firms.where(_inCity).toList();
+  List<dynamic> get _shownDoctors => _doctors.where(_inTaluka).toList();
+  List<dynamic> get _shownFirms => _firms.where(_inTaluka).toList();
 
   /// Picker label → id. Labels carry hospital / type and place so the search
   /// finds them, and two people with the same name stay apart.
@@ -94,10 +99,29 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
     return null;
   }
 
-  void _onCityChanged(String city) {
+  Future<void> _onTalukaChanged(String taluka) async {
     setState(() {
-      _city = city;
-      // A choice from another city no longer shows in the list: clear it.
+      _taluka = taluka;
+      _talukaVillages = const {};
+      _loadingVillages = taluka != _allTalukas;
+    });
+    if (taluka != _allTalukas) {
+      try {
+        final data = await ApiClient.instance.get("/masters/locations", query: {"type": "village", "parent": taluka});
+        final villages = {
+          for (final o in (data["options"] as List? ?? const [])) _key(o is Map ? o["name"] : o),
+        }..remove("");
+        if (!mounted || _taluka != taluka) return;
+        setState(() => _talukaVillages = villages);
+      } catch (_) {
+        // Without villages the filter still works on the doctors' taluka.
+      } finally {
+        if (mounted && _taluka == taluka) setState(() => _loadingVillages = false);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      // A choice from another taluka no longer shows in the list: clear it.
       if (_selectedDoctorId != null && !_shownDoctors.any((d) => d["_id"] == _selectedDoctorId)) {
         _selectedDoctorId = null;
         _selectedDoctorName = null;
@@ -121,11 +145,22 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
       final results = await Future.wait([
         ApiClient.instance.get("/doctors"),
         ApiClient.instance.get("/firms"),
+        // Every taluka the admin added; an old server without the masters
+        // endpoint just leaves the filter at "All talukas".
+        ApiClient.instance.get("/masters/locations", query: {"type": "taluka"}).catchError((_) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
+      // Keep the master's own spelling (villages are looked up by it); one
+      // entry per taluka whatever the case.
+      final talukas = <String, String>{};
+      for (final o in (results[2]["options"] as List? ?? const [])) {
+        final name = _clean(o is Map ? o["name"] : o);
+        if (name.isNotEmpty) talukas.putIfAbsent(name.toUpperCase(), () => name);
+      }
       setState(() {
         _doctors = results[0]["items"] ?? [];
         _firms = results[1]["items"] ?? [];
+        _talukas = talukas.values.toList()..sort((a, b) => a.toUpperCase().compareTo(b.toUpperCase()));
         _loading = false;
       });
     } catch (e) {
@@ -199,34 +234,37 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        // Pick the city first: only its doctors and
-                        // chemists / hospitals are listed below.
+                        // Pick the taluka first (every taluka the admin
+                        // added): only doctors and chemists / hospitals
+                        // whose address is in it are listed below.
                         PickerField(
-                          label: "City",
-                          value: _city,
-                          options: _cityOptions,
+                          label: "Taluka",
+                          value: _taluka,
+                          options: [_allTalukas, ..._talukas],
                           icon: Icons.location_city_rounded,
-                          onChanged: _onCityChanged,
+                          onChanged: _onTalukaChanged,
                         ),
                         Padding(
                           padding: const EdgeInsets.only(top: 6, bottom: 12, left: 4),
                           child: Text(
-                            _city == _allCities
-                                ? "${_doctors.length} doctors · ${_firms.length} chemists / hospitals"
-                                : "${_shownDoctors.length} doctors · ${_shownFirms.length} chemists / hospitals in $_city",
+                            _loadingVillages
+                                ? "Loading $_taluka…"
+                                : _taluka == _allTalukas
+                                    ? "${_doctors.length} doctors · ${_firms.length} chemists / hospitals"
+                                    : "${_shownDoctors.length} doctors · ${_shownFirms.length} chemists / hospitals in $_taluka taluka",
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
-                        // Searchable: tap, then type a name, hospital or city.
+                        // Searchable: tap, then type a name, hospital or village.
                         if (_shownDoctors.isEmpty)
                           InputDecorator(
                             decoration: const InputDecoration(labelText: "Doctor", enabled: false),
-                            child: Text("No doctors in $_city", style: const TextStyle(color: Colors.grey)),
+                            child: Text("No doctors in $_taluka taluka", style: const TextStyle(color: Colors.grey)),
                           )
                         else
                           PickerField(
-                            // A new city starts a fresh field (cleared choice).
-                            key: ValueKey("doctor:$_city"),
+                            // A new taluka starts a fresh field (cleared choice).
+                            key: ValueKey("doctor:$_taluka:${_talukaVillages.length}"),
                             label: "Doctor",
                             value: _labelFor(_doctorLabels, _selectedDoctorId),
                             options: _doctorLabels.keys.toList(),
@@ -259,11 +297,11 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
                         if (_shownFirms.isEmpty)
                           InputDecorator(
                             decoration: const InputDecoration(labelText: "Select Chemist / Hospital", enabled: false),
-                            child: Text("No chemists / hospitals in $_city", style: const TextStyle(color: Colors.grey)),
+                            child: Text("No chemists / hospitals in $_taluka taluka", style: const TextStyle(color: Colors.grey)),
                           )
                         else
                           PickerField(
-                            key: ValueKey("firm:$_city"),
+                            key: ValueKey("firm:$_taluka:${_talukaVillages.length}"),
                             label: "Select Chemist / Hospital",
                             value: _labelFor(_firmLabels, _selectedFirmId),
                             options: _firmLabels.keys.toList(),

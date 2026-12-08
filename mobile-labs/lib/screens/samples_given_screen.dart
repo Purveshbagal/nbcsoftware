@@ -219,14 +219,14 @@ class _SamplesGivenScreenState extends State<SamplesGivenScreen> {
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AppTheme.indigo.withOpacity(0.3)),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
                       Icon(Icons.info_outline, color: AppTheme.indigo, size: 20),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           "Enter samples given to doctor during this visit",
-                          style: TextStyle(fontSize: 12, color: AppTheme.navy),
+                          style: TextStyle(fontSize: 12, color: AppTheme.ink),
                         ),
                       ),
                     ],
@@ -243,7 +243,7 @@ class _SamplesGivenScreenState extends State<SamplesGivenScreen> {
                               Icon(
                                 Icons.inventory_2,
                                 size: 64,
-                                color: Colors.grey.shade300,
+                                color: AppTheme.border,
                               ),
                               const SizedBox(height: 16),
                               Text(
@@ -320,7 +320,7 @@ class _SamplesGivenScreenState extends State<SamplesGivenScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppTheme.card,
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withOpacity(0.1),

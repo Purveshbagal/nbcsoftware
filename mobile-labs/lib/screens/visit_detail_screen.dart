@@ -359,7 +359,7 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
                     style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 12),
-                  Divider(color: Colors.grey.shade300),
+                  Divider(color: AppTheme.border),
                   const SizedBox(height: 12),
                   if (plannedDate != null)
                     _buildInfoRow(
@@ -458,7 +458,7 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
                             Icon(
                               Icons.photo_library,
                               size: 48,
-                              color: Colors.grey.shade300,
+                              color: AppTheme.border,
                             ),
                             const SizedBox(height: 8),
                             Text(
@@ -482,7 +482,7 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
                       itemBuilder: (context, index) {
                         return Container(
                           decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
+                            color: AppTheme.surfaceMuted,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Icon(

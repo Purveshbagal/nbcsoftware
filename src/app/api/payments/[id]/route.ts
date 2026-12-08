@@ -5,7 +5,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { serializePayment } from "@/lib/serialize-payment";
 import PaymentModel from "@/models/Payment";
 import ProductModel from "@/models/Product";
-import RegistrationModel from "@/models/Registration";
+import { findApprovedPaymentDoctor } from "@/lib/payment-doctor";
 import UserModel from "@/models/User";
 
 export async function PATCH(
@@ -106,8 +106,9 @@ export async function PATCH(
     );
   }
 
+  // Registrations approved here, or Racer / Survey doctors approved by the admin.
   const [registration, product] = await Promise.all([
-    RegistrationModel.findOne({ doctorId, status: "approved" }),
+    findApprovedPaymentDoctor(String(doctorId)),
     ProductModel.findById(productId),
   ]);
 

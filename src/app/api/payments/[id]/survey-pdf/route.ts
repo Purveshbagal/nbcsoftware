@@ -6,7 +6,7 @@ import { generateSurveyPdf } from "@/lib/survey-pdf";
 import { getNextSequence } from "@/models/Counter";
 import PaymentModel from "@/models/Payment";
 import ProductModel from "@/models/Product";
-import RegistrationModel from "@/models/Registration";
+import { paymentDoctorDetails } from "@/lib/payment-doctor";
 
 export async function GET(
   request: Request,
@@ -50,8 +50,8 @@ export async function GET(
   }
   await payment.save();
 
-  const [registration, product] = await Promise.all([
-    RegistrationModel.findOne({ doctorId: payment.doctorId }),
+  const [doctor, product] = await Promise.all([
+    paymentDoctorDetails(payment.doctorId),
     ProductModel.findById(payment.productId),
   ]);
 
@@ -61,8 +61,7 @@ export async function GET(
     productComposition: payment.productComposition ?? "",
     specialClaim: product?.specialClaim ?? undefined,
     doctorName: payment.doctorName,
-    address:
-      registration?.hospitalAddress || registration?.doctorAddress || "",
+    address: doctor.address ?? "",
   });
 
   return new NextResponse(Buffer.from(pdfBytes), {

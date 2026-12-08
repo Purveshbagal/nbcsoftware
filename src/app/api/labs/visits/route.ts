@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { nextVisitCode } from "@/lib/visit-code";
 import { istDateKey, requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
+import { autoCloseMissedVisits } from "@/lib/visit-auto-close";
 import EmployeeModel from "@/models/Employee";
 import VisitModel from "@/models/Visit";
 
@@ -17,6 +18,9 @@ function stringList(value: unknown) {
 export async function GET(request: Request) {
   const auth = await requireEmployee(request);
   if (auth.error) return auth.error;
+
+  // Yesterday's (and older) planned / open visits close as skipped first.
+  await autoCloseMissedVisits({ employeeName: auth.employee.name });
 
   const url = new URL(request.url);
   const query: Record<string, unknown> = { employeeName: auth.employee.name };
@@ -34,7 +38,10 @@ export async function GET(request: Request) {
   } else if (status === "open") {
     // A planned call automatically appears in Open on its scheduled day.
     query.$or = [{ status: "open" }, { status: "planned" }];
-  } else if (status === "closed" || status === "skipped") {
+  } else if (status === "closed") {
+    // Closed tab: done visits and the ones closed as skipped (reason below).
+    query.status = { $in: ["closed", "skipped"] };
+  } else if (status === "skipped") {
     query.status = status;
   }
 

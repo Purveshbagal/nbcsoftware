@@ -7,60 +7,123 @@ import "config.dart";
 import "screens/home_shell.dart";
 import "screens/login_screen.dart";
 import "services/api_client.dart";
+import "services/app_settings.dart";
 import "services/chat_notification_service.dart";
 import "services/location_tracker.dart";
 import "services/session_store.dart";
 import "widgets/permission_prompt.dart";
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Theme, sizes and font from More → Settings, before the first frame.
+  await AppSettings.instance.load();
   runApp(const NbcLabsApp());
 }
 
 final navigatorKey = GlobalKey<NavigatorState>();
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
-class NbcLabsApp extends StatelessWidget {
+/// Follows More → Settings (theme, font, sizes) and the phone's dark mode.
+class NbcLabsApp extends StatefulWidget {
   const NbcLabsApp({super.key});
 
   @override
+  State<NbcLabsApp> createState() => _NbcLabsAppState();
+}
+
+class _NbcLabsAppState extends State<NbcLabsApp> with WidgetsBindingObserver {
+  final _settings = AppSettings.instance;
+  Brightness? _builtFor;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _settings.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_changed);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// The phone switched between light and dark (matters for "System").
+  @override
+  void didChangePlatformBrightness() => _changed();
+
+  void _changed() {
+    if (!mounted) return;
+    setState(() {});
+    // Screens read AppTheme's colours directly, so rebuild every screen once
+    // the new theme is in place. State (open screens, typed text) is kept.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      void rebuild(Element el) {
+        el.markNeedsBuild();
+        el.visitChildren(rebuild);
+      }
+
+      (context as Element).visitChildren(rebuild);
+    });
+  }
+
+  Brightness get _brightness => switch (_settings.themeMode) {
+        ThemeMode.dark => Brightness.dark,
+        ThemeMode.light => Brightness.light,
+        ThemeMode.system => WidgetsBinding.instance.platformDispatcher.platformBrightness,
+      };
+
+  @override
   Widget build(BuildContext context) {
+    final brightness = _brightness;
+    _builtFor = brightness;
+    final theme = AppTheme.build(
+      brightness: brightness,
+      font: _settings.font.family,
+      compact: _settings.compact,
+    );
     return MaterialApp(
       title: "NBC Racer",
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
+      theme: theme,
       navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
       scrollBehavior: const _SmoothScrollBehavior(),
-      builder: (context, child) => _TabletScale(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        // Keep AppTheme's colours in step with the theme being shown.
+        AppTheme.isDark = _builtFor == Brightness.dark;
+        return _DisplayScale(settings: _settings, child: child ?? const SizedBox.shrink());
+      },
       home: const _Bootstrap(),
     );
   }
 }
 
-/// Tablets show exactly the same layout as phones, just bigger.
-///
-/// The screens are designed for phone widths (360–480 dp). On a tablet the
-/// whole app is laid out at a phone-like width and then scaled up to fill
-/// the screen, so text, icons, cards and buttons grow in proportion instead
-/// of staying phone-sized and stretching across a wide screen.
-class _TabletScale extends StatelessWidget {
-  /// Width (dp) the layout is designed around. Larger = less enlargement.
-  static const designWidth = 600.0;
-  /// At most this much bigger than on a phone: a gentle step up, not a zoom.
-  /// (1.6 made everything far too large on 10" tablets.)
-  static const maxScale = 1.2;
+/// Applies Settings → Display size (zooms the whole app: text, icons,
+/// buttons, spacing), Font size and Bold text, on phones and tablets alike.
+/// At 100% the app looks exactly as designed — tablets are no longer
+/// enlarged automatically.
+class _DisplayScale extends StatelessWidget {
+  final AppSettings settings;
   final Widget child;
-  const _TabletScale({required this.child});
+  const _DisplayScale({required this.settings, required this.child});
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final shortest = media.size.shortestSide;
-    // Phones (shortest side under 600 dp) are untouched.
-    if (shortest < 600) return child;
+    final textScaler = TextScaler.linear(
+      (media.textScaler.scale(14) / 14 * settings.textScale).clamp(0.6, 2.5),
+    );
+    final scale = settings.displayScale;
+    final textOnly = media.copyWith(
+      textScaler: textScaler,
+      boldText: media.boldText || settings.boldText,
+    );
+    if ((scale - 1.0).abs() < 0.01) {
+      return MediaQuery(data: textOnly, child: child);
+    }
 
-    final scale = (shortest / designWidth).clamp(1.0, maxScale);
     final logical = media.size / scale;
     return FittedBox(
       fit: BoxFit.fill,
@@ -69,7 +132,7 @@ class _TabletScale extends StatelessWidget {
         width: logical.width,
         height: logical.height,
         child: MediaQuery(
-          data: media.copyWith(
+          data: textOnly.copyWith(
             size: logical,
             devicePixelRatio: media.devicePixelRatio * scale,
             padding: media.padding / scale,

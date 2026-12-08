@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 
 import { getSessionFromRequest } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
+import { findApprovedPaymentDoctor } from "@/lib/payment-doctor";
 import { serializePayment } from "@/lib/serialize-payment";
 import PaymentModel from "@/models/Payment";
 import ProductModel from "@/models/Product";
-import RegistrationModel from "@/models/Registration";
 import UserModel from "@/models/User";
 
 export async function GET(request: Request) {
@@ -62,8 +62,10 @@ export async function POST(request: Request) {
 
   await connectToDatabase();
 
+  // Registrations approved here, or Racer / Survey doctors approved by the
+  // admin (the app lists both).
   const [registration, product, user] = await Promise.all([
-    RegistrationModel.findOne({ doctorId, status: "approved" }),
+    findApprovedPaymentDoctor(String(doctorId)),
     ProductModel.findById(productId),
     UserModel.findOne({ username: session.username }),
   ]);

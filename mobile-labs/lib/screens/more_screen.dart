@@ -13,6 +13,7 @@ import "post_update_screen.dart";
 import "presentations_screen.dart";
 import "profile_screen.dart";
 import "reminders_screen.dart";
+import "settings_screen.dart";
 import "support_screen.dart";
 import "sample_request_screen.dart";
 import "targets_screen.dart";
@@ -157,6 +158,12 @@ class MoreScreen extends StatelessWidget {
             const ProfileScreen(),
           ),
           (
+            Icons.tune_rounded,
+            "Settings",
+            "Dark mode, font and screen size",
+            const SettingsScreen(),
+          ),
+          (
             Icons.support_agent_rounded,
             "Support",
             "Get help from your team",
@@ -259,7 +266,7 @@ class MoreScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(2, 24, 2, 10),
               child: Text(
                 title.toUpperCase(),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1,
@@ -292,7 +299,7 @@ class MoreScreen extends StatelessWidget {
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               foregroundColor: AppTheme.danger,
-              backgroundColor: Colors.white,
+              backgroundColor: AppTheme.card,
             ),
             onPressed: () => _confirmSignOut(context),
             icon: const Icon(Icons.logout_rounded, size: 18),
@@ -350,7 +357,7 @@ class _MenuRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.ink,
@@ -366,7 +373,7 @@ class _MenuRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               color: AppTheme.muted,
               size: 19,

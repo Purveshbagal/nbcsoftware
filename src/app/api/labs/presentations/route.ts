@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireEmployee } from "@/lib/labs-auth";
-import { presentationJson, visibleToEmployee, type PresentationLike } from "@/lib/labs-presentations";
+import { LIST_PROJECTION, presentationJson, visibleToEmployee, type PresentationLike } from "@/lib/labs-presentations";
 import { readJsonBody } from "@/lib/read-json";
 import DoctorModel from "@/models/Doctor";
 import PresentationModel from "@/models/Presentation";
@@ -28,7 +28,8 @@ export async function GET(request: Request) {
 
   const rows = await PresentationModel.find(query)
     .sort({ date: -1, createdAt: -1 })
-    .select("title description assigningType assignedTo assignedToId division date coverImage slides ownerEmployeeId")
+    // Not the slide pictures (megabytes each): only what the list shows.
+    .select(LIST_PROJECTION)
     .limit(200)
     .lean<PresentationLike[]>();
 

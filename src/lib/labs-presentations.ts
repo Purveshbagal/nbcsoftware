@@ -32,6 +32,26 @@ export function slideSrc(slide: SlideLike) {
   return slide.imageUrl || (slide.imageData ? `data:image/jpeg;base64,${slide.imageData}` : "");
 }
 
+/**
+ * Where the app loads a slide picture from. Pictures stored inside the
+ * presentation (base64, uploaded from a computer) get their own URL
+ * (`./[id]/image/[slideId]`) instead of being sent inline: the presentation
+ * JSON stays small and each picture is downloaded once and cached.
+ */
+export function slideImageUrl(presentationId: string, slide: SlideLike) {
+  if (slide.imageUrl && !slide.imageUrl.startsWith("data:")) return slide.imageUrl;
+  // Lists and the player load slides without `imageData` (see LIST_PROJECTION),
+  // so any slide without a plain URL is served by the image route.
+  return slide._id ? `/api/labs/presentations/${presentationId}/image/${String(slide._id)}` : "";
+}
+
+/**
+ * Projection for lists: everything but the slide pictures, which can be
+ * megabytes each and are not needed to count slides or pick a cover.
+ */
+export const LIST_PROJECTION =
+  "title description assigningType assignedTo assignedToId division date coverImage ownerEmployeeId slides._id slides.order slides.imageUrl";
+
 export type PresentationLike = {
   _id: unknown;
   title?: string | null;
@@ -49,6 +69,14 @@ export type PresentationLike = {
 /** Shape sent to the app; `slides` only when asked, since they can be heavy. */
 export function presentationJson(p: PresentationLike, employeeId: string, withSlides = false) {
   const slides = [...(p.slides ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const id = String(p._id);
+  // Never send a base64 cover inline: use the first slide's URL instead.
+  const cover =
+    p.coverImage && !p.coverImage.startsWith("data:")
+      ? p.coverImage
+      : slides[0]
+        ? slideImageUrl(id, slides[0])
+        : "";
   return {
     _id: String(p._id),
     title: p.title ?? "",
@@ -58,9 +86,9 @@ export function presentationJson(p: PresentationLike, employeeId: string, withSl
     assignedToId: p.assignedToId ?? "",
     division: p.division ?? "",
     date: p.date ?? null,
-    coverImage: p.coverImage || (slides[0] ? slideSrc(slides[0]) : ""),
+    coverImage: cover,
     slidesCount: slides.length,
     mine: Boolean(p.ownerEmployeeId) && p.ownerEmployeeId === employeeId,
-    ...(withSlides ? { slides: slides.map((s) => ({ _id: String(s._id ?? ""), url: slideSrc(s) })) } : {}),
+    ...(withSlides ? { slides: slides.map((s) => ({ _id: String(s._id ?? ""), url: slideImageUrl(id, s) })) } : {}),
   };
 }

@@ -81,6 +81,88 @@ class _VisitListScreenState extends State<VisitListScreen>
     }
   }
 
+  /// Asks why a skipped visit was not done and sends it to the admin.
+  Future<void> _giveSkipReason(dynamic visit) async {
+    final controller = TextEditingController(text: (visit["skippedReason"] ?? "").toString());
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Why was this visit not done?"),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 3,
+          maxLength: 500,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            hintText: "Write the reason",
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text("Submit"),
+          ),
+        ],
+      ),
+    );
+    if (reason == null || !mounted) return;
+    if (reason.isEmpty) {
+      showError(context, "Write the reason");
+      return;
+    }
+    try {
+      await ApiClient.instance.post("/visits/${visit["_id"]}/skip-reason", {"reason": reason});
+      if (!mounted) return;
+      showMessage(context, "Reason sent to admin");
+      await _loadVisits();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Under a skipped visit: the reason, or a button to give it.
+  Widget _skipReasonBox(dynamic visit) {
+    final reason = (visit["skippedReason"] ?? "").toString();
+    final auto = visit["autoClosed"] == true;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.red.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            auto ? "Skipped — not visited, closed automatically at midnight" : "Skipped",
+            style: TextStyle(fontWeight: FontWeight.w600, color: Colors.red.shade800, fontSize: 13),
+          ),
+          const SizedBox(height: 6),
+          if (reason.isNotEmpty)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text("Reason: $reason", style: const TextStyle(fontSize: 13))),
+                TextButton(onPressed: () => _giveSkipReason(visit), child: const Text("Edit")),
+              ],
+            )
+          else
+            FilledButton.tonalIcon(
+              onPressed: () => _giveSkipReason(visit),
+              icon: const Icon(Icons.edit_note, size: 18),
+              label: const Text("Give reason"),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildVisitCard(dynamic visit, String status) {
     // A chemist / hospital visit has `firm` instead of `doctor`.
     final doctor = (visit["doctor"] ?? "").toString().isEmpty && visit["firm"] != null ? visit["firm"] : visit["doctor"];
@@ -100,7 +182,14 @@ class _VisitListScreenState extends State<VisitListScreen>
     String statusText;
     IconData statusIcon;
 
-    switch (status) {
+    // The Closed tab also lists skipped visits (closed at midnight if not done).
+    final skipped = visit["status"] == "skipped";
+    switch (skipped ? "skipped" : status) {
+      case "skipped":
+        statusColor = Colors.red;
+        statusText = "Skipped";
+        statusIcon = Icons.cancel_outlined;
+        break;
       case "planned":
         statusColor = Colors.blue;
         statusText = "Planned";
@@ -183,7 +272,7 @@ class _VisitListScreenState extends State<VisitListScreen>
               ],
             ),
             const SizedBox(height: 12),
-            Divider(color: Colors.grey.shade300),
+            Divider(color: AppTheme.border),
             const SizedBox(height: 8),
             if (plannedDate != null)
               _buildInfoRow(
@@ -197,7 +286,7 @@ class _VisitListScreenState extends State<VisitListScreen>
                 "Checked In",
                 "${checkedInAt.hour}:${checkedInAt.minute.toString().padLeft(2, '0')}",
               ),
-            if (closedAt != null)
+            if (closedAt != null && !skipped)
               _buildInfoRow(
                 Icons.check,
                 "Closed",
@@ -209,6 +298,7 @@ class _VisitListScreenState extends State<VisitListScreen>
                 "Transport",
                 visit["modeOfTransport"],
               ),
+            if (skipped) _skipReasonBox(visit),
           ],
           ),
         ),
@@ -252,7 +342,7 @@ class _VisitListScreenState extends State<VisitListScreen>
                       ? Icons.access_time
                       : Icons.check_circle,
               size: 64,
-              color: Colors.grey.shade300,
+              color: AppTheme.border,
             ),
             const SizedBox(height: 16),
             Text(

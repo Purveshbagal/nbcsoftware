@@ -187,14 +187,14 @@ class _ProductsPromotedScreenState extends State<ProductsPromotedScreen> {
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AppTheme.indigo.withOpacity(0.3)),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
                       Icon(Icons.info_outline, color: AppTheme.indigo, size: 20),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           "Select products you promoted during this visit",
-                          style: TextStyle(fontSize: 12, color: AppTheme.navy),
+                          style: TextStyle(fontSize: 12, color: AppTheme.ink),
                         ),
                       ),
                     ],
@@ -211,7 +211,7 @@ class _ProductsPromotedScreenState extends State<ProductsPromotedScreen> {
                               Icon(
                                 Icons.medication,
                                 size: 64,
-                                color: Colors.grey.shade300,
+                                color: AppTheme.border,
                               ),
                               const SizedBox(height: 16),
                               Text(
@@ -298,7 +298,7 @@ class _ProductsPromotedScreenState extends State<ProductsPromotedScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppTheme.card,
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withOpacity(0.1),

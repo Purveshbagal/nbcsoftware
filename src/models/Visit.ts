@@ -49,6 +49,11 @@ const visitSchema = new Schema(
     gifts: { type: [String], default: [] },
     pobValue: { type: Number },
     skippedReason: { type: String, trim: true },
+    /** Closed at midnight because the planned visit was not done that day. */
+    autoClosed: { type: Boolean, default: false },
+    autoClosedAt: { type: Date },
+    /** When the employee gave the reason for an auto-closed visit. */
+    skippedReasonAt: { type: Date },
     metDoctor: { type: Boolean }, // Did the user meet the doctor?
     notMetReason: { type: String, trim: true }, // Reason if didn't meet
 

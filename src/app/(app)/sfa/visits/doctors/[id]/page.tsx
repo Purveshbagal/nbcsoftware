@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { connectToDatabase } from "@/lib/mongodb";
 import { loadWorkPlans, workPlanFor, WORK_PLAN_LABELS } from "@/lib/visit-work-plan";
 import PresentationModel from "@/models/Presentation";
+import { autoCloseMissedVisits } from "@/lib/visit-auto-close";
 import VisitModel from "@/models/Visit";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,9 @@ type VisitDoc = {
   gifts?: string[];
   pobValue?: number | null;
   skippedReason?: string;
+  skippedReasonAt?: Date;
+  autoClosed?: boolean;
+  autoClosedAt?: Date;
   metDoctor?: boolean;
   notMetReason?: string;
   photos?: string[];
@@ -138,6 +142,7 @@ export default async function DoctorVisitPage({ params }: { params: Promise<{ id
   if (!isValidObjectId(id)) notFound();
 
   await connectToDatabase();
+  await autoCloseMissedVisits({ _id: id });
   const visit = await VisitModel.findOne({ _id: id, visitType: "doctor" }).lean<VisitDoc>();
   if (!visit) notFound();
 
@@ -254,6 +259,21 @@ export default async function DoctorVisitPage({ params }: { params: Promise<{ id
           <Info label="Extra Information" value={visit.extraInfo} />
         </dl>
       </Section>
+
+      {visit.status === "skipped" && visit.autoClosed && (
+        <Card className="border-amber-300 bg-amber-50">
+          <CardContent className="space-y-1 text-sm">
+            <p>
+              <span className="font-medium">Not visited:</span> closed automatically at midnight
+              {visit.autoClosedAt ? ` (${formatDate(visit.autoClosedAt)})` : ""}.
+            </p>
+            <p>
+              <span className="font-medium">Reason:</span>{" "}
+              {visit.skippedReason || "The employee has not given a reason yet."}
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {visit.metDoctor === false && visit.notMetReason && (
         <Card className="border-amber-300 bg-amber-50">

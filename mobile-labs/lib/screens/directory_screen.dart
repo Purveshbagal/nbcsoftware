@@ -230,7 +230,7 @@ class DoctorDetailsScreen extends StatelessWidget {
           Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 6),
-            Text(str(doctor["hospitalName"]), style: const TextStyle(color: AppTheme.muted)),
+            Text(str(doctor["hospitalName"]), style: TextStyle(color: AppTheme.muted)),
           ]))),
           const SizedBox(height: 12),
           Card(child: Column(children: [
@@ -394,14 +394,14 @@ class _AddContactScreenState extends State<AddContactScreen> {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: AppTheme.indigo.withValues(alpha: 0.3)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
                     Icon(Icons.info_outline, color: AppTheme.indigo, size: 20),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         "Chemist / hospital will be pending admin approval.",
-                        style: TextStyle(fontSize: 12, color: AppTheme.navy),
+                        style: TextStyle(fontSize: 12, color: AppTheme.ink),
                       ),
                     ),
                   ],
