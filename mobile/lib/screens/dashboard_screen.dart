@@ -20,10 +20,10 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardStats {
-  final int totalRegistrations;
-  final int pendingApprovals;
-  final int approvedRegistrations;
+  final int availableDoctors;
   final int pendingPayments;
+  final int approvedPayments;
+  final int rejectedPayments;
   final num spentAmount;
   final int spentCount;
   final num owedAmount;
@@ -33,10 +33,10 @@ class _DashboardStats {
   final num budgetAvailable;
 
   const _DashboardStats({
-    required this.totalRegistrations,
-    required this.pendingApprovals,
-    required this.approvedRegistrations,
+    required this.availableDoctors,
     required this.pendingPayments,
+    required this.approvedPayments,
+    required this.rejectedPayments,
     required this.spentAmount,
     required this.spentCount,
     required this.owedAmount,
@@ -57,7 +57,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<_DashboardStats> _load() async {
-    final registrations = await widget.apiClient.fetchRegistrations();
+    final doctors = await widget.apiClient.fetchApprovedRegistrations();
     final payments = await widget.apiClient.fetchPayments();
     final spent = payments.where((p) => p.handedOverToDoctor);
     final owed = payments.where((p) => p.owedToDoctor);
@@ -85,14 +85,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     return _DashboardStats(
-      totalRegistrations: registrations.length,
-      pendingApprovals: registrations
-          .where((r) => r.status == "pending")
-          .length,
-      approvedRegistrations: registrations
-          .where((r) => r.status == "approved")
-          .length,
+      availableDoctors: doctors.length,
       pendingPayments: payments.where((p) => p.status == "pending").length,
+      approvedPayments: payments.where((p) => p.status == "approved").length,
+      rejectedPayments: payments.where((p) => p.status == "rejected").length,
       spentAmount: spent.fold<num>(0, (sum, p) => sum + p.payableAmount),
       spentCount: spent.length,
       owedAmount: owed.fold<num>(0, (sum, p) => sum + p.payableAmount),
@@ -177,7 +173,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  "A little clarity for a productive day. Track your registrations and payments here.",
+                  "A little clarity for a productive day. Track your doctors and payments here.",
                   style: TextStyle(color: Color(0xFFCBDDE7), height: 1.6),
                 ),
               ],
@@ -355,28 +351,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     childAspectRatio: 1.4,
                     children: [
                       _StatCard(
-                        label: "My Registrations",
-                        value: stats.totalRegistrations,
-                        icon: Icons.person_add_alt_outlined,
+                        label: "Available Doctors",
+                        value: stats.availableDoctors,
+                        icon: Icons.medical_services_outlined,
                         color: const Color(0xFF1976D2), // Blue
                       ),
                       _StatCard(
-                        label: "Pending Approvals",
-                        value: stats.pendingApprovals,
+                        label: "Pending Requests",
+                        value: stats.pendingPayments,
                         icon: Icons.hourglass_empty_outlined,
                         color: const Color(0xFFF57C00), // Orange
                       ),
                       _StatCard(
-                        label: "Approved Doctors",
-                        value: stats.approvedRegistrations,
+                        label: "Approved Requests",
+                        value: stats.approvedPayments,
                         icon: Icons.verified_outlined,
                         color: const Color(0xFF388E3C), // Green
                       ),
                       _StatCard(
-                        label: "Payment Requests",
-                        value: stats.pendingPayments,
-                        icon: Icons.request_page_outlined,
-                        color: const Color(0xFF7B1FA2), // Purple
+                        label: "Rejected Requests",
+                        value: stats.rejectedPayments,
+                        icon: Icons.cancel_outlined,
+                        color: const Color(0xFFBE3144), // Red
                       ),
                     ],
                   ),

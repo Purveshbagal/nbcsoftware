@@ -20,34 +20,10 @@ export async function PATCH(
   await connectToDatabase();
 
   if (body.status !== undefined) {
-    if (session.role !== "admin") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    if (body.status !== "approved" && body.status !== "rejected") {
-      return NextResponse.json({ error: "Invalid status" }, { status: 400 });
-    }
-
-    const registration = await RegistrationModel.findByIdAndUpdate(
-      id,
-      {
-        status: body.status,
-        reviewedBy: { username: session.username, name: session.name },
-        reviewedAt: new Date(),
-      },
-      { new: true }
-    ).lean();
-
-    if (!registration) {
-      return NextResponse.json(
-        { error: "Registration not found" },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json({
-      registration: serializeRegistration(registration),
-    });
+    return NextResponse.json(
+      { error: "Doctor requests are no longer approved in Survey" },
+      { status: 410 }
+    );
   }
 
   const existing = await RegistrationModel.findById(id);

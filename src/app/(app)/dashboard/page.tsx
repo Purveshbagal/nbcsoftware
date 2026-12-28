@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, BadgeIndianRupee, Hourglass, ListChecks, ShieldCheck, Stethoscope, UserPlus, Wallet } from "lucide-react";
+import { ArrowUpRight, BadgeIndianRupee, Hourglass, ListChecks, Stethoscope, UserPlus, Wallet } from "lucide-react";
 
 import { AutoRefresh } from "@/components/auto-refresh";
 import { LedgerStat, UserLedgerTable } from "@/components/payment-ledger";
@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { connectToDatabase } from "@/lib/mongodb";
+import { listApprovedAppDoctors } from "@/lib/payment-doctor";
 import { formatRupees, isPaid, loadLedger, summarizeByUser, totalsOf } from "@/lib/payment-ledger";
 import PaymentModel from "@/models/Payment";
 import RegistrationModel from "@/models/Registration";
@@ -19,17 +20,21 @@ export default async function DashboardPage() {
 
   const [
     totalRegistrations,
-    pendingApprovals,
     pendingPaymentRequests,
-    completedRegisters,
+    approvedRegistrations,
+    appDoctors,
     ledger,
   ] = await Promise.all([
     RegistrationModel.countDocuments({}),
-    RegistrationModel.countDocuments({ status: "pending" }),
     PaymentModel.countDocuments({ status: "pending" }),
-    RegistrationModel.countDocuments({ status: "approved" }),
+    RegistrationModel.distinct("doctorId", { status: "approved" }),
+    listApprovedAppDoctors(),
     loadLedger(),
   ]);
+  const availableDoctors = new Set([
+    ...approvedRegistrations,
+    ...appDoctors.map((doctor) => doctor.doctorId),
+  ]).size;
   const paymentTotals = totalsOf(ledger);
   const userSummaries = await summarizeByUser(ledger);
   const doctorsWaiting = new Set(
@@ -45,13 +50,6 @@ export default async function DashboardPage() {
       icon: UserPlus,
     },
     {
-      label: "Pending Approvals",
-      href: "/register/list",
-      tone: "bg-amber-50 text-amber-700",
-      value: pendingApprovals,
-      icon: ShieldCheck,
-    },
-    {
       label: "Pending Payment Requests",
       href: "/payment/request",
       tone: "bg-violet-50 text-violet-700",
@@ -59,10 +57,10 @@ export default async function DashboardPage() {
       icon: Wallet,
     },
     {
-      label: "Completed Registers",
-      href: "/register/approval-history",
+      label: "Available Doctors",
+      href: "/payment/request",
       tone: "bg-teal-50 text-teal-700",
-      value: completedRegisters,
+      value: availableDoctors,
       icon: ListChecks,
     },
   ];
@@ -74,10 +72,10 @@ export default async function DashboardPage() {
         <p className="mb-2 text-xs font-semibold tracking-[.16em] text-primary">WORKSPACE OVERVIEW</p>
         <h2 className="text-2xl font-semibold tracking-tight">Your work, at a glance</h2>
         <p className="text-muted-foreground text-sm">
-          Overview of registrations, approvals and payments.
+          Overview of doctors and payments.
         </p>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {stats.map((stat) => (
           <Link key={stat.label} href={stat.href} className="rounded-xl outline-offset-4 transition-transform hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-primary">
           <Card className="h-full py-6">
@@ -142,14 +140,14 @@ export default async function DashboardPage() {
         <div className="relative overflow-hidden rounded-2xl bg-[#122b40] p-7 text-white sm:p-9">
           <p className="text-xs font-semibold tracking-[.16em] text-[#72ddd0]">KEEP THINGS MOVING</p>
           <h3 className="mt-4 text-2xl font-semibold tracking-tight">A clear path from request<br className="hidden sm:block" /> to completion.</h3>
-          <p className="mt-4 max-w-md text-sm leading-6 text-slate-300">Review registrations, follow up on approvals and keep your team&#39;s payments on track.</p>
-          <Link href="/register/list" className="mt-7 inline-flex items-center gap-3 rounded-lg bg-[#72ddd0] px-4 py-3 text-sm font-semibold text-[#122b40] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4">Review registrations <ArrowUpRight className="size-4" /></Link>
+          <p className="mt-4 max-w-md text-sm leading-6 text-slate-300">Review payment requests and keep your team&#39;s payments on track.</p>
+          <Link href="/payment/request" className="mt-7 inline-flex items-center gap-3 rounded-lg bg-[#72ddd0] px-4 py-3 text-sm font-semibold text-[#122b40] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4">Review payment requests <ArrowUpRight className="size-4" /></Link>
         </div>
         <div className="rounded-2xl border bg-card p-6 sm:p-8">
           <h3 className="text-lg font-semibold">Quick access</h3>
           <p className="mt-1 text-sm text-muted-foreground">Pick up where your team needs you.</p>
           <div className="mt-5 divide-y">
-            {[{ href: "/payment/request", title: "Payment requests", detail: "Review and manage pending requests", icon: Wallet }, { href: "/register/approval-history", title: "Approval history", detail: "Track registration decisions", icon: ShieldCheck }, { href: "/users", title: "Team members", detail: "Manage workspace access", icon: UserPlus }].map((item) => <Link key={item.href} href={item.href} className="flex items-center gap-4 rounded-lg py-4 outline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"><item.icon className="size-5 shrink-0 text-primary" /><div className="flex-1"><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div><ArrowUpRight className="size-4 text-muted-foreground" /></Link>)}
+            {[{ href: "/payment/request", title: "Payment requests", detail: "Review and manage pending requests", icon: Wallet }, { href: "/users", title: "Team members", detail: "Manage workspace access", icon: UserPlus }].map((item) => <Link key={item.href} href={item.href} className="flex items-center gap-4 rounded-lg py-4 outline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"><item.icon className="size-5 shrink-0 text-primary" /><div className="flex-1"><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div><ArrowUpRight className="size-4 text-muted-foreground" /></Link>)}
           </div>
         </div>
       </section>
