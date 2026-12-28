@@ -39,15 +39,23 @@ export default async function DoctorEngagementReportPage({
   // Get unique doctor IDs from ledger
   const doctorIds = [...new Set(ledger.map((p) => p.doctorId))];
 
-  // Fetch doctor details
+  // Payments store a doctor's UIN, or their database id when they have no UIN.
   const doctors = await DoctorModel.find({
-    _id: { $in: doctorIds },
-    source: "survey"
+    $or: [
+      { uinId: { $in: doctorIds } },
+      { _id: { $in: doctorIds.filter((id) => /^[0-9a-f]{24}$/i.test(id)) } },
+    ],
+    source: { $in: ["racer", "survey"] },
   })
     .select("_id uinId name city speciality approvalStatus")
     .lean();
 
-  const doctorMap = new Map(doctors.map((d: any) => [d._id.toString(), d]));
+  const doctorMap = new Map(
+    doctors.flatMap((d: any) => [
+      [d._id.toString(), d],
+      ...(d.uinId ? [[d.uinId, d]] : []),
+    ] as [string, typeof d][])
+  );
 
   // Build engagement data
   const engagementData: DoctorEngagementRow[] = [];

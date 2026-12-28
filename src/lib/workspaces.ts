@@ -128,7 +128,6 @@ const teamGroups: NavGroup[] = [
     items: [
       { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
       { title: "Register List", url: "/register/list", icon: ListChecks },
-      { title: "Approval History", url: "/register/approval-history", icon: History },
     ],
   },
   {
