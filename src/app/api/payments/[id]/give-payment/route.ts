@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { serializePayment } from "@/lib/serialize-payment";
 import { getNextSequence } from "@/models/Counter";
@@ -21,7 +21,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

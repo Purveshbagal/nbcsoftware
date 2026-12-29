@@ -6,7 +6,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { LedgerStat, LedgerTable } from "@/components/payment-ledger";
 import { connectToDatabase } from "@/lib/mongodb";
 import { formatRupees, isPaid, loadLedger, totalsOf } from "@/lib/payment-ledger";
-import UserModel from "@/models/User";
+import EmployeeModel from "@/models/Employee";
 
 /** One field user's payments: what they owe doctors and what they have given. */
 export default async function UserPaymentsPage({
@@ -24,10 +24,7 @@ export default async function UserPaymentsPage({
 
   await connectToDatabase();
   const [user, ledger] = await Promise.all([
-    UserModel.findOne({ username }).select("name username").lean() as Promise<{
-      name?: string;
-      username: string;
-    } | null>,
+    EmployeeModel.findOne({ appUsername: username }).select("name").lean<{ name?: string } | null>(),
     loadLedger(username),
   ]);
   if (!user && ledger.length === 0) notFound();

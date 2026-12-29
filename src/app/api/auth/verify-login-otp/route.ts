@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
 
 import { createSession } from "@/lib/auth";
-import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import { normalizeIndianMobile, verifyOtp } from "@/lib/fast2sms";
-import UserModel from "@/models/User";
+import { findSurveyLogin } from "@/lib/survey-auth";
 
 /**
- * Step 2 of Survey NBC user login: Verifies OTP and completes user sign-in.
+ * Step 2 of Survey app login (Racer employee credentials): Verifies OTP and completes user sign-in.
  * User enters OTP → System verifies with Fast2SMS → Creates session token.
  */
 export async function POST(request: Request) {
@@ -24,22 +22,15 @@ export async function POST(request: Request) {
     );
   }
 
-  await connectToDatabase();
+  const user = await findSurveyLogin(username, password);
 
-  // Re-validate credentials
-  const user = await UserModel.findOne({ username }).select(
-    "username password name mobileNumber role isActive"
-  );
-
-  const valid = user?.password && (await bcrypt.compare(password, user.password));
-
-  if (!user || !valid) {
+  if (!user) {
     return NextResponse.json({ error: "Invalid username or password" }, { status: 401 });
   }
 
-  if (user.isActive === false) {
+  if (!user.enabled) {
     return NextResponse.json(
-      { error: "This account has been deactivated. Contact your administrator." },
+      { error: "App access is switched off for this account. Contact your administrator." },
       { status: 403 }
     );
   }
@@ -64,10 +55,10 @@ export async function POST(request: Request) {
 
   // Create session token
   const token = await createSession({
-    userId: user._id.toString(),
+    userId: user.userId,
     username: user.username,
     name: user.name,
-    role: user.role === "field" ? "field" : "admin",
+    role: user.role,
   });
 
   return NextResponse.json({

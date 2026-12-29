@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { Fast2SmsError, maskMobile, sendOtp } from "@/lib/fast2sms";
 import { loadHandOverTarget } from "@/lib/hand-over";
 import { connectToDatabase } from "@/lib/mongodb";
@@ -13,7 +13,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

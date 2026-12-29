@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getSessionFromRequest } from "@/lib/auth";
 import { connectToDatabase } from "@/lib/mongodb";
-import UserModel from "@/models/User";
+import { listEmployeeLimits } from "@/lib/survey-limits";
 import PaymentModel from "@/models/Payment";
 
 /**
@@ -62,9 +62,7 @@ export async function GET(request: Request) {
   }
 
   // Get all users with budget limits
-  const users = await UserModel.find({ role: "field" })
-    .select("username name budgetLimit")
-    .lean();
+  const users = await listEmployeeLimits();
 
   // Get payments for the period grouped by user
   const payments = await PaymentModel.find({
@@ -91,14 +89,14 @@ export async function GET(request: Request) {
     return {
       username: user.username,
       name: user.name,
-      totalLimit: user.budgetLimit?.totalLimit || 0,
-      spentAmount: user.budgetLimit?.spentAmount || 0,
-      availableAmount: user.budgetLimit?.availableAmount || 0,
+      totalLimit: user.totalLimit,
+      spentAmount: user.used,
+      availableAmount: user.remaining,
       periodSpent: totalSpent,
       periodPending: pendingAmount,
       utilizationPercent:
-        user.budgetLimit?.totalLimit > 0
-          ? ((user.budgetLimit?.spentAmount || 0) / user.budgetLimit.totalLimit) * 100
+        user.totalLimit > 0
+          ? (user.used / user.totalLimit) * 100
           : 0,
     };
   });

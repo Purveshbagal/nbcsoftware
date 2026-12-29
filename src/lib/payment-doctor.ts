@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 
+import type { SessionPayload } from "@/lib/auth";
 import DoctorModel from "@/models/Doctor";
 import RegistrationModel from "@/models/Registration";
 import type { RegistrationRecord } from "@/types/registration";
@@ -37,9 +38,13 @@ type DoctorLean = {
 const DOCTOR_FIELDS =
   "uinId name hospitalName hospitalAddress clinicAddress contactNo qualification registrationNumber createdAt";
 
-/** Racer / Survey app doctors a payment may be requested for. */
+/**
+ * Racer app doctors a payment may be requested for: approved by the admin and
+ * carrying the green tick.
+ */
 const APPROVED_APP_DOCTOR = {
   approvalStatus: "approved",
+  registerVerified: true,
   isActive: { $ne: false },
   source: { $in: ["racer", "survey"] },
 };
@@ -56,9 +61,17 @@ function byDoctorKey(doctorId: string): Record<string, unknown> {
     : { uinId: doctorId };
 }
 
-/** Approved Racer / Survey app doctors, in the shape the doctor pickers use. */
-export async function listApprovedAppDoctors(): Promise<RegistrationRecord[]> {
-  const doctors = await DoctorModel.find(APPROVED_APP_DOCTOR)
+/** An employee works only with the doctors they added; an admin with all. */
+function ownedBy(session?: SessionPayload): Record<string, unknown> {
+  return session?.role === "field" ? { "createdBy.username": session.username } : {};
+}
+
+/**
+ * Payable app doctors, in the shape the doctor pickers use. Pass the session
+ * to limit an employee to their own doctors.
+ */
+export async function listApprovedAppDoctors(session?: SessionPayload): Promise<RegistrationRecord[]> {
+  const doctors = await DoctorModel.find({ ...APPROVED_APP_DOCTOR, ...ownedBy(session) })
     .select(DOCTOR_FIELDS)
     .sort({ name: 1 })
     .lean<DoctorLean[]>();
@@ -86,9 +99,13 @@ function fromDoctor(doc: DoctorLean): PaymentDoctor {
   };
 }
 
-/** An approved doctor a new / edited payment request may be for, or null. */
-export async function findApprovedPaymentDoctor(doctorId: string): Promise<PaymentDoctor | null> {
-  const registration = await RegistrationModel.findOne({ doctorId, status: "approved" }).lean<{
+/** An approved doctor this session may request a payment for, or null. */
+export async function findApprovedPaymentDoctor(
+  doctorId: string,
+  session: SessionPayload
+): Promise<PaymentDoctor | null> {
+  // Old Survey registrations are left to the admin; employees use Racer doctors.
+  const registration = session.role !== "admin" ? null : await RegistrationModel.findOne({ doctorId, status: "approved" }).lean<{
     doctorId: string;
     doctorName: string;
     hospitalName?: string;
@@ -104,7 +121,11 @@ export async function findApprovedPaymentDoctor(doctorId: string): Promise<Payme
     };
   }
 
-  const doctor = await DoctorModel.findOne({ ...byDoctorKey(doctorId), ...APPROVED_APP_DOCTOR })
+  const doctor = await DoctorModel.findOne({
+    ...byDoctorKey(doctorId),
+    ...APPROVED_APP_DOCTOR,
+    ...ownedBy(session),
+  })
     .select(DOCTOR_FIELDS)
     .lean<DoctorLean | null>();
   return doctor?.name ? fromDoctor(doctor) : null;

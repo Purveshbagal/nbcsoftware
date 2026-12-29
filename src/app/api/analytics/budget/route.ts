@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import PaymentModel from "@/models/Payment";
-import UserModel from "@/models/User";
+import { limitForUsername, listEmployeeLimits } from "@/lib/survey-limits";
 
 export async function GET(request: Request) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -45,9 +45,7 @@ export async function GET(request: Request) {
   // For field user: get only their own data
   if (session.role === "admin") {
     // Get all field users
-    const users = await UserModel.find({ role: "field" }).select(
-      "username name budgetLimit"
-    );
+    const users = await listEmployeeLimits();
 
     // Filter by username if provided
     const filteredUsers = username
@@ -72,9 +70,9 @@ export async function GET(request: Request) {
         return {
           username: user.username,
           name: user.name,
-          totalLimit: user.budgetLimit?.totalLimit || 0,
-          spentAmount: user.budgetLimit?.spentAmount || 0,
-          availableAmount: user.budgetLimit?.availableAmount || 0,
+          totalLimit: user.totalLimit,
+          spentAmount: user.used,
+          availableAmount: user.remaining,
           periodSpending: spending,
           payments: payments.map((p) => ({
             id: p._id.toString(),
@@ -96,7 +94,7 @@ export async function GET(request: Request) {
     });
   } else {
     // Field user - only their own data
-    const user = await UserModel.findOne({ username: session.username });
+    const user = await limitForUsername(session.username);
 
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -120,9 +118,9 @@ export async function GET(request: Request) {
       endDate: endDate || dateFilter.$lte?.toISOString(),
       username: user.username,
       name: user.name,
-      totalLimit: user.budgetLimit?.totalLimit || 0,
-      spentAmount: user.budgetLimit?.spentAmount || 0,
-      availableAmount: user.budgetLimit?.availableAmount || 0,
+      totalLimit: user.totalLimit,
+      spentAmount: user.used,
+      availableAmount: user.remaining,
       periodSpending: spending,
       payments: payments.map((p) => ({
         id: p._id.toString(),

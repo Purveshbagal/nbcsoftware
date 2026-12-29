@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { listApprovedAppDoctors } from "@/lib/payment-doctor";
 import { serializeRegistration } from "@/lib/serialize-registration";
 import RegistrationModel from "@/models/Registration";
 
 export async function GET(request: Request) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -20,6 +20,11 @@ export async function GET(request: Request) {
   const query: Record<string, unknown> = status ? { status } : {};
   if (session.role !== "admin") {
     query["requestedBy.username"] = session.username;
+  }
+
+  // An employee's doctors are the ones they added in the Racer app.
+  if (session.role !== "admin" && status === "approved") {
+    return NextResponse.json({ registrations: await listApprovedAppDoctors(session) });
   }
 
   const registrations = await RegistrationModel.find(query)
@@ -49,7 +54,7 @@ export async function GET(request: Request) {
  * app. Kept so app versions still in use show why, instead of a bare failure.
  */
 export async function POST(request: Request) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

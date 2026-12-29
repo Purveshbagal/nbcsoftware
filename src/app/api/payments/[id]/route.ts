@@ -1,18 +1,17 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { serializePayment } from "@/lib/serialize-payment";
 import PaymentModel from "@/models/Payment";
 import ProductModel from "@/models/Product";
 import { findApprovedPaymentDoctor } from "@/lib/payment-doctor";
-import UserModel from "@/models/User";
 
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -48,28 +47,6 @@ export async function PATCH(
       },
       { new: true }
     ).lean();
-
-    // Consume the assigned limit only when a request first becomes approved.
-    // Retrying an approval must not deduct the same request twice.
-    if (
-      body.status === "approved" &&
-      existingPayment.status !== "approved" &&
-      existingPayment.requestedBy?.username
-    ) {
-      const user = await UserModel.findOne({
-        username: existingPayment.requestedBy.username,
-      });
-
-      if (user?.budgetLimit) {
-        const newSpentAmount = (user.budgetLimit.spentAmount || 0) + existingPayment.amount;
-        const newAvailableAmount = (user.budgetLimit.totalLimit || 0) - newSpentAmount;
-
-        await UserModel.findByIdAndUpdate(user._id, {
-          "budgetLimit.spentAmount": newSpentAmount,
-          "budgetLimit.availableAmount": newAvailableAmount,
-        });
-      }
-    }
 
     return NextResponse.json({ payment: serializePayment(payment!) });
   }
@@ -108,7 +85,7 @@ export async function PATCH(
 
   // Registrations approved here, or Racer / Survey doctors approved by the admin.
   const [registration, product] = await Promise.all([
-    findApprovedPaymentDoctor(String(doctorId)),
+    findApprovedPaymentDoctor(String(doctorId), session),
     ProductModel.findById(productId),
   ]);
 
@@ -143,7 +120,7 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

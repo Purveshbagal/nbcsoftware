@@ -150,7 +150,7 @@ const teamGroups: NavGroup[] = [
   {
     label: "Administration",
     items: [
-      { title: "Users", url: "/users", icon: Users },
+      { title: "Limit", url: "/limit", icon: Wallet },
     ],
   },
 ];
@@ -246,7 +246,7 @@ export const WORKSPACES: Workspace[] = [
     badge: "Administration workspace",
     icon: GraduationCap,
     home: "/dashboard",
-    prefixes: ["/dashboard", "/register", "/payment", "/survey-reports", "/users", "/budget-analytics"],
+    prefixes: ["/dashboard", "/register", "/payment", "/survey-reports", "/limit", "/budget-analytics"],
     groups: teamGroups,
   },
   {

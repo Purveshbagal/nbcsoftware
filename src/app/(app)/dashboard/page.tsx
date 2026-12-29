@@ -147,7 +147,7 @@ export default async function DashboardPage() {
           <h3 className="text-lg font-semibold">Quick access</h3>
           <p className="mt-1 text-sm text-muted-foreground">Pick up where your team needs you.</p>
           <div className="mt-5 divide-y">
-            {[{ href: "/payment/request", title: "Payment requests", detail: "Review and manage pending requests", icon: Wallet }, { href: "/users", title: "Team members", detail: "Manage workspace access", icon: UserPlus }].map((item) => <Link key={item.href} href={item.href} className="flex items-center gap-4 rounded-lg py-4 outline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"><item.icon className="size-5 shrink-0 text-primary" /><div className="flex-1"><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div><ArrowUpRight className="size-4 text-muted-foreground" /></Link>)}
+            {[{ href: "/payment/request", title: "Payment requests", detail: "Review and manage pending requests", icon: Wallet }, { href: "/limit", title: "Limit", detail: "Raise employee limits and see what is used", icon: BadgeIndianRupee }].map((item) => <Link key={item.href} href={item.href} className="flex items-center gap-4 rounded-lg py-4 outline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"><item.icon className="size-5 shrink-0 text-primary" /><div className="flex-1"><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div><ArrowUpRight className="size-4 text-muted-foreground" /></Link>)}
           </div>
         </div>
       </section>

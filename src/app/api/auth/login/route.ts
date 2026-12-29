@@ -18,7 +18,8 @@ export async function POST(request: Request) {
   await connectToDatabase();
 
   const user = await UserModel.findOne({ username: String(username).toLowerCase().trim() });
-  if (!user) {
+  // Field staff sign in through the Survey app with their Racer login.
+  if (!user || user.role === "field") {
     return NextResponse.json({ error: "Invalid username or password" }, { status: 401 });
   }
 
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     userId: user._id.toString(),
     username: user.username,
     name: user.name,
-    role: user.role === "field" ? "field" : "admin",
+    role: "admin",
   });
 
   return NextResponse.json({
