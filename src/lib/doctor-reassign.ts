@@ -1,7 +1,7 @@
 import { istDateKey } from "@/lib/labs-auth";
 import VisitModel from "@/models/Visit";
 
-type DoctorAssignment = {
+export type DoctorAssignment = {
   _id: unknown;
   name?: string;
   assignedEmployees?: string[] | null;
