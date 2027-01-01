@@ -3,6 +3,7 @@ import { Stethoscope, CheckCircle, XCircle, Clock, TrendingUp } from "lucide-rea
 import { AutoRefresh } from "@/components/auto-refresh";
 import { LedgerStat, UserFilter } from "@/components/payment-ledger";
 import { PageHeader } from "@/components/sfa/page-header";
+import { SearchFilter } from "@/components/search-filter";
 import { SelectFilter } from "@/components/select-filter";
 import { connectToDatabase } from "@/lib/mongodb";
 import { formatRupees, loadLedger, summarizeByUser } from "@/lib/payment-ledger";
@@ -27,10 +28,11 @@ export default async function DoctorEngagementReportPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { user, city, status } = await searchParams;
+  const { user, city, status, q } = await searchParams;
   const selectedUser = typeof user === "string" ? user : undefined;
   const selectedCity = typeof city === "string" ? city : undefined;
   const selectedStatus = typeof status === "string" ? status : undefined;
+  const search = typeof q === "string" ? q.trim() : "";
 
   await connectToDatabase();
   const ledger = await loadLedger();
@@ -39,15 +41,23 @@ export default async function DoctorEngagementReportPage({
   // Get unique doctor IDs from ledger
   const doctorIds = [...new Set(ledger.map((p) => p.doctorId))];
 
-  // Fetch doctor details
+  // Payments store a doctor's UIN, or their database id when they have no UIN.
   const doctors = await DoctorModel.find({
-    _id: { $in: doctorIds },
-    source: "survey"
+    $or: [
+      { uinId: { $in: doctorIds } },
+      { _id: { $in: doctorIds.filter((id) => /^[0-9a-f]{24}$/i.test(id)) } },
+    ],
+    source: { $in: ["racer", "survey"] },
   })
     .select("_id uinId name city speciality approvalStatus")
     .lean();
 
-  const doctorMap = new Map(doctors.map((d: any) => [d._id.toString(), d]));
+  const doctorMap = new Map(
+    doctors.flatMap((d: any) => [
+      [d._id.toString(), d],
+      ...(d.uinId ? [[d.uinId, d]] : []),
+    ] as [string, typeof d][])
+  );
 
   // Build engagement data
   const engagementData: DoctorEngagementRow[] = [];
@@ -87,7 +97,12 @@ export default async function DoctorEngagementReportPage({
     );
     const matchesCity = !selectedCity || row.city === selectedCity;
     const matchesStatus = !selectedStatus || row.approvalStatus === selectedStatus;
-    return matchesUser && matchesCity && matchesStatus;
+    const matchesSearch =
+      !search ||
+      [row.doctorName, row.uinId, row.city, row.speciality].some((value) =>
+        value?.toLowerCase().includes(search.toLowerCase())
+      );
+    return matchesUser && matchesCity && matchesStatus && matchesSearch;
   });
 
   // Calculate stats
@@ -138,8 +153,20 @@ export default async function DoctorEngagementReportPage({
         />
       </div>
 
+      <SearchFilter
+        basePath="/survey-reports/doctor-engagement"
+        value={search}
+        placeholder="Search doctor, UIN ID, city or speciality"
+        currentParams={{ user: selectedUser, city: selectedCity, status: selectedStatus }}
+      />
+
       <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
-        <UserFilter basePath="/survey-reports/doctor-engagement" users={users} selected={selectedUser} />
+        <UserFilter
+          basePath="/survey-reports/doctor-engagement"
+          users={users}
+          selected={selectedUser}
+          currentParams={{ city: selectedCity, status: selectedStatus, q: search }}
+        />
 
         <SelectFilter
           label="City"
@@ -155,7 +182,7 @@ export default async function DoctorEngagementReportPage({
             ).map((city) => ({ value: city, label: city })),
           ]}
           basePath="/survey-reports/doctor-engagement"
-          currentParams={{ user: selectedUser, city: selectedCity, status: selectedStatus }}
+          currentParams={{ user: selectedUser, city: selectedCity, status: selectedStatus, q: search }}
           paramName="city"
         />
 
@@ -169,7 +196,7 @@ export default async function DoctorEngagementReportPage({
             { value: "rejected", label: "Rejected" },
           ]}
           basePath="/survey-reports/doctor-engagement"
-          currentParams={{ user: selectedUser, city: selectedCity, status: selectedStatus }}
+          currentParams={{ user: selectedUser, city: selectedCity, status: selectedStatus, q: search }}
           paramName="status"
         />
       </div>

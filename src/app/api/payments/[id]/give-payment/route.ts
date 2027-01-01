@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { serializePayment } from "@/lib/serialize-payment";
+import { splitTds } from "@/lib/tds";
 import { getNextSequence } from "@/models/Counter";
 import PaymentModel from "@/models/Payment";
 
-const TDS_AMOUNT = 1000;
 const RECEIPT_NUMBER_BASE = 100000;
 
 function generateTransactionRefNumber() {
@@ -21,7 +21,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -64,12 +64,12 @@ export async function POST(
   }
 
   const seq = await getNextSequence("receiptNumber");
-  const tdsAmount = Math.min(TDS_AMOUNT, payment.amount);
+  const { tdsAmount, netAmount } = splitTds(payment.amount, payment.tdsApplicable);
 
   payment.receiptNumber = String(RECEIPT_NUMBER_BASE + seq);
   payment.transactionRefNumber = generateTransactionRefNumber();
   payment.tdsAmount = tdsAmount;
-  payment.netAmount = payment.amount - tdsAmount;
+  payment.netAmount = netAmount;
   payment.paidAt = new Date();
   payment.paidBy = { username: session.username, name: session.name };
   await payment.save();

@@ -15,8 +15,13 @@ class VisitPlanScreen extends StatefulWidget {
 class _VisitPlanScreenState extends State<VisitPlanScreen> {
   final _formKey = GlobalKey<FormState>();
   List<dynamic> _doctors = [];
-  String? _selectedDoctorId;
-  String? _selectedDoctorName;
+  /// Doctors chosen for this plan: several can be planned at once.
+  final Set<String> _selectedDoctorIds = {};
+  /// Doctors who already have a visit on [_selectedDate] (by id, and by
+  /// lower-case name for older visits): a doctor is visited once a day.
+  Set<String> _takenIds = const {};
+  Set<String> _takenNames = const {};
+  bool _loadingTaken = false;
   List<dynamic> _firms = [];
   String? _selectedFirmId;
   String? _selectedFirmName;
@@ -122,10 +127,8 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
     if (!mounted) return;
     setState(() {
       // A choice from another taluka no longer shows in the list: clear it.
-      if (_selectedDoctorId != null && !_shownDoctors.any((d) => d["_id"] == _selectedDoctorId)) {
-        _selectedDoctorId = null;
-        _selectedDoctorName = null;
-      }
+      // Chosen doctors stay chosen in another taluka: they are listed as
+      // chips and can be removed there.
       if (_selectedFirmId != null && !_shownFirms.any((f) => f["_id"] == _selectedFirmId)) {
         _selectedFirmId = null;
         _selectedFirmName = null;
@@ -137,6 +140,136 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
   void initState() {
     super.initState();
     _loadDoctors();
+    _loadTaken();
+  }
+
+  static String _dayKey(DateTime d) =>
+      "${d.year.toString().padLeft(4, "0")}-${d.month.toString().padLeft(2, "0")}-${d.day.toString().padLeft(2, "0")}";
+
+  bool _isTaken(dynamic doctor) =>
+      _takenIds.contains(_clean(doctor["_id"])) || _takenNames.contains(_clean(doctor["name"]).toLowerCase());
+
+  /// Which doctors already have a visit on the chosen date.
+  Future<void> _loadTaken() async {
+    final day = _dayKey(_selectedDate);
+    setState(() => _loadingTaken = true);
+    try {
+      final data = await ApiClient.instance.get("/visits/plan", query: {"date": day});
+      if (!mounted || _dayKey(_selectedDate) != day) return;
+      setState(() {
+        _takenIds = {for (final id in (data["doctorIds"] as List? ?? const [])) id.toString()};
+        _takenNames = {for (final n in (data["doctorNames"] as List? ?? const [])) n.toString().toLowerCase()};
+        // A doctor already visited that day cannot be planned again.
+        _selectedDoctorIds.removeWhere((id) => _isTaken(_doctorById(id) ?? {"_id": id}));
+      });
+    } catch (_) {
+      // An older server: it still refuses a second visit when saving.
+    } finally {
+      if (mounted && _dayKey(_selectedDate) == day) setState(() => _loadingTaken = false);
+    }
+  }
+
+  Map? _doctorById(String id) {
+    for (final d in _doctors) {
+      if (d is Map && _clean(d["_id"]) == id) return d;
+    }
+    return null;
+  }
+
+  /// Search and tick any number of doctors; ones already visited on the
+  /// chosen day are shown but cannot be ticked.
+  Future<void> _pickDoctors() async {
+    final labels = _doctorLabels; // label → id, in this taluka
+    final picked = {..._selectedDoctorIds};
+    var query = "";
+    final done = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheet) {
+          final words = query.toLowerCase().split(RegExp(r"\s+")).where((w) => w.isNotEmpty);
+          final shown = labels.entries
+              .where((e) => words.every(e.key.toLowerCase().contains))
+              .toList();
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
+            child: SizedBox(
+              height: MediaQuery.of(sheetContext).size.height * 0.85,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            "Select doctors · ${picked.length} selected",
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(sheetContext, true),
+                          child: const Text("Done"),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: TextField(
+                      autofocus: false,
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: "Search name, hospital or village",
+                      ),
+                      onChanged: (v) => setSheet(() => query = v.trim()),
+                    ),
+                  ),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text("No doctor matches"))
+                        : ListView.builder(
+                            itemCount: shown.length,
+                            itemBuilder: (_, i) {
+                              final id = shown[i].value;
+                              final taken = _isTaken(_doctorById(id) ?? {"_id": id});
+                              return CheckboxListTile(
+                                value: taken ? false : picked.contains(id),
+                                onChanged: taken
+                                    ? null
+                                    : (v) => setSheet(() => v == true ? picked.add(id) : picked.remove(id)),
+                                title: Text(shown[i].key),
+                                subtitle: taken
+                                    ? Text(
+                                        "Already planned on ${fmtDate(_dayKey(_selectedDate))}",
+                                        style: const TextStyle(color: Colors.redAccent),
+                                      )
+                                    : null,
+                                controlAffinity: ListTileControlAffinity.leading,
+                                dense: true,
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (done != true || !mounted) return;
+    setState(() {
+      _selectedDoctorIds
+        ..clear()
+        ..addAll(picked);
+      if (picked.isNotEmpty) {
+        // Doctors OR a chemist / hospital, not both.
+        _selectedFirmId = null;
+        _selectedFirmName = null;
+      }
+    });
   }
 
   Future<void> _loadDoctors() async {
@@ -173,8 +306,8 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
 
   Future<void> _planVisit() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedDoctorId == null && _selectedFirmId == null) {
-      showError(context, "Please select a doctor or a chemist / hospital");
+    if (_selectedDoctorIds.isEmpty && _selectedFirmId == null) {
+      showError(context, "Please select doctors or a chemist / hospital");
       return;
     }
 
@@ -184,19 +317,27 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
         if (_selectedFirmId != null) ...{
           "firmId": _selectedFirmId,
           "firmName": _selectedFirmName,
-        } else ...{
-          "doctorId": _selectedDoctorId,
-          "doctorName": _selectedDoctorName,
-        },
-        "plannedDate": _selectedDate.toIso8601String(),
+        } else
+          "doctors": [
+            for (final id in _selectedDoctorIds)
+              {"doctorId": id, "doctorName": _clean(_doctorById(id)?["name"])},
+          ],
+        // The calendar day only: no time, so no time-zone shift.
+        "plannedDate": _dayKey(_selectedDate),
         "modeOfTransport": _transportMode,
       };
 
-      await ApiClient.instance.post("/visits/plan", payload);
+      final data = await ApiClient.instance.post("/visits/plan", payload);
 
       if (!mounted) return;
-      showMessage(context, "Visit planned successfully!");
+      final count = (data["visits"] as List?)?.length ?? 1;
+      showMessage(context, count == 1 ? "Visit planned successfully!" : "$count visits planned successfully!");
       Navigator.of(context).pop(true); // Return true to refresh list
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      showError(context, e.message);
+      // Someone planned one of these meanwhile: refresh what is taken.
+      if (e.statusCode == 409) _loadTaken();
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -262,24 +403,37 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
                             child: Text("No doctors in $_taluka taluka", style: const TextStyle(color: Colors.grey)),
                           )
                         else
-                          PickerField(
-                            // A new taluka starts a fresh field (cleared choice).
-                            key: ValueKey("doctor:$_taluka:${_talukaVillages.length}"),
-                            label: "Doctor",
-                            value: _labelFor(_doctorLabels, _selectedDoctorId),
-                            options: _doctorLabels.keys.toList(),
-                            icon: Icons.search_rounded,
-                            onChanged: (label) {
-                              final id = _doctorLabels[label];
-                              setState(() {
-                                _selectedDoctorId = id;
-                                _selectedDoctorName = _clean(
-                                    _doctors.firstWhere((d) => d["_id"] == id, orElse: () => {})["name"]);
-                                // Doctor OR chemist / hospital, not both.
-                                _selectedFirmId = null;
-                                _selectedFirmName = null;
-                              });
-                            },
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: _loadingTaken ? null : _pickDoctors,
+                            child: InputDecorator(
+                              decoration: const InputDecoration(
+                                labelText: "Doctors (select one or more)",
+                                suffixIcon: Icon(Icons.search_rounded),
+                              ),
+                              child: Text(
+                                _loadingTaken
+                                    ? "Checking planned visits…"
+                                    : _selectedDoctorIds.isEmpty
+                                        ? "Tap to select doctors"
+                                        : "${_selectedDoctorIds.length} doctor(s) selected",
+                              ),
+                            ),
+                          ),
+                        if (_selectedDoctorIds.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final id in _selectedDoctorIds)
+                                  InputChip(
+                                    label: Text(_clean(_doctorById(id)?["name"])),
+                                    onDeleted: () => setState(() => _selectedDoctorIds.remove(id)),
+                                  ),
+                              ],
+                            ),
                           ),
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 12),
@@ -312,8 +466,7 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
                                 _selectedFirmId = id;
                                 _selectedFirmName = _clean(
                                     _firms.firstWhere((f) => f["_id"] == id, orElse: () => {})["name"]);
-                                _selectedDoctorId = null;
-                                _selectedDoctorName = null;
+                                _selectedDoctorIds.clear();
                               });
                             },
                           ),
@@ -340,6 +493,7 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
                         );
                         if (date != null) {
                           setState(() => _selectedDate = date);
+                          _loadTaken();
                         }
                       },
                     ),
@@ -365,7 +519,7 @@ class _VisitPlanScreenState extends State<VisitPlanScreen> {
 
                   const SizedBox(height: 24),
                   BusyButton(
-                    label: "Plan Visit",
+                    label: _selectedDoctorIds.length > 1 ? "Plan ${_selectedDoctorIds.length} Visits" : "Plan Visit",
                     busy: _saving,
                     onPressed: _planVisit,
                   ),

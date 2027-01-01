@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
 
-import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import { Fast2SmsError, maskMobile, normalizeIndianMobile, sendOtp } from "@/lib/fast2sms";
-import UserModel from "@/models/User";
+import { findSurveyLogin } from "@/lib/survey-auth";
 
 /**
- * Step 1 of Survey NBC user login: Validates username/password and sends OTP to user's WhatsApp.
+ * Step 1 of Survey app login (Racer employee credentials): Validates username/password and sends OTP to user's WhatsApp.
  * User enters credentials → System validates → Sends OTP to registered mobile number.
  */
 export async function POST(request: Request) {
@@ -22,21 +20,15 @@ export async function POST(request: Request) {
     );
   }
 
-  await connectToDatabase();
+  const user = await findSurveyLogin(username, password);
 
-  const user = await UserModel.findOne({ username }).select(
-    "password name mobileNumber isActive"
-  );
-
-  const valid = user?.password && (await bcrypt.compare(password, user.password));
-
-  if (!user || !valid) {
+  if (!user) {
     return NextResponse.json({ error: "Invalid username or password" }, { status: 401 });
   }
 
-  if (user.isActive === false) {
+  if (!user.enabled) {
     return NextResponse.json(
-      { error: "This account has been deactivated. Contact your administrator." },
+      { error: "App access is switched off for this account. Contact your administrator." },
       { status: 403 }
     );
   }

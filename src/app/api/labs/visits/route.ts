@@ -6,6 +6,8 @@ import { readJsonBody } from "@/lib/read-json";
 import { autoCloseMissedVisits } from "@/lib/visit-auto-close";
 import EmployeeModel from "@/models/Employee";
 import VisitModel from "@/models/Visit";
+import DoctorModel from "@/models/Doctor";
+import { assignedElsewhere, NOT_YOUR_DOCTOR } from "@/lib/doctor-access";
 
 const VISIT_STATUSES = ["closed", "skipped", "planned"];
 
@@ -78,6 +80,19 @@ export async function POST(request: Request) {
       { error: visitType === "doctor" ? "Choose the doctor you visited" : "Choose the firm you visited" },
       { status: 400 }
     );
+  }
+
+  // A doctor the admin assigned to another employee is not this employee's.
+  if (visitType === "doctor") {
+    const sameName = await DoctorModel.find({
+      name: new RegExp(`^\\s*${subject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "i"),
+    })
+      .select("assignedEmployees")
+      .limit(20)
+      .lean<{ assignedEmployees?: string[] }[]>();
+    if (sameName.length && sameName.every((d) => assignedElsewhere(d, employee.name))) {
+      return NextResponse.json({ error: NOT_YOUR_DOCTOR }, { status: 403 });
+    }
   }
 
   const status = VISIT_STATUSES.includes(String(body.status)) ? String(body.status) : "closed";

@@ -49,6 +49,22 @@ const employeeSchema = new Schema(
     appLoginLockedAt: { type: Date },
     /** Bumped on every sign-in; tokens from older sign-ins stop working. */
     appSessionVersion: { type: Number, default: 0 },
+    /** Payment limit in the Survey app. Usage is added up from the payments. */
+    surveyLimit: {
+      totalLimit: { type: Number, default: 0 }, // 0 = no limit set
+      history: {
+        type: [
+          {
+            _id: false,
+            kind: { type: String, enum: ["raise", "set"] },
+            amount: { type: Number },
+            at: { type: Date },
+            by: { username: { type: String }, name: { type: String } },
+          },
+        ],
+        default: undefined,
+      },
+    },
     profilePicture: { type: String, trim: true },
 
     /** Last position the app reported, so the live map needs no aggregation. */

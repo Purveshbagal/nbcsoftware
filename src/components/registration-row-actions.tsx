@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, Eye, Loader2, Pencil, Trash2, X } from "lucide-react";
+import { Eye, Loader2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -80,9 +80,6 @@ export function RegistrationRowActions({
   const [editSaving, setEditSaving] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
-  const [pending, setPending] = React.useState<"approved" | "rejected" | null>(
-    null
-  );
 
   function updateEditField(field: keyof RegistrationFormValues, value: string) {
     setEditForm((prev) => ({ ...prev, [field]: value }));
@@ -123,32 +120,6 @@ export function RegistrationRowActions({
     }
   }
 
-  async function updateStatus(status: "approved" | "rejected") {
-    setPending(status);
-    try {
-      const res = await fetch(`/api/registrations/${registration._id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        toast.error(data.error ?? "Failed to update status");
-        return;
-      }
-
-      toast.success(
-        status === "approved"
-          ? "Registration approved."
-          : "Registration rejected."
-      );
-      router.refresh();
-    } finally {
-      setPending(null);
-    }
-  }
-
   async function handleDelete() {
     setDeleting(true);
     try {
@@ -181,37 +152,6 @@ export function RegistrationRowActions({
           <Pencil />
           Edit
         </Button>
-        {registration.status === "pending" && (
-          <>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending !== null}
-              onClick={() => updateStatus("approved")}
-            >
-              {pending === "approved" ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Check />
-              )}
-              Approve
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="text-destructive hover:text-destructive"
-              disabled={pending !== null}
-              onClick={() => updateStatus("rejected")}
-            >
-              {pending === "rejected" ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <X />
-              )}
-              Reject
-            </Button>
-          </>
-        )}
         <Button
           size="sm"
           variant="outline"

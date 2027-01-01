@@ -16,13 +16,13 @@ export default async function RegisterListPage() {
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Register List</h2>
         <p className="text-muted-foreground text-sm">
-          View and manage all registered entries.
+          Doctors registered earlier from the Survey app. New doctors come from Racer NBC.
         </p>
       </div>
 
       <RegistrationsTable
         registrations={registrations.map(serializeRegistration)}
-        emptyMessage="No registrations yet. Submit one from the mobile app."
+        emptyMessage="No Survey registrations. Doctors are added from Racer NBC."
         showActions
       />
     </div>

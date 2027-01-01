@@ -18,6 +18,7 @@ export type PaymentRecord = {
   surveyUploadedAt?: Date | string | null;
   receiptNumber?: string;
   transactionRefNumber?: string;
+  tdsApplicable: boolean;
   tdsAmount?: number;
   netAmount?: number;
   paidAt?: Date | string | null;

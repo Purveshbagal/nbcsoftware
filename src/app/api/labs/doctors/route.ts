@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 import { uppercaseDoctorFields } from "@/lib/sfa-entities";
 
+import { doctorWithMobile, mobileDigits, mobileTakenMessage } from "@/lib/doctor-mobile";
+import { racerDoctorScope, racerRouteDoctorScope } from "@/lib/doctor-access";
 import { requireEmployee } from "@/lib/labs-auth";
 import { readJsonBody } from "@/lib/read-json";
 import DoctorModel from "@/models/Doctor";
@@ -85,12 +87,11 @@ export async function GET(request: Request) {
 
   const params = new URL(request.url).searchParams;
   const search = params.get("q")?.trim();
-  const scope: Record<string, unknown>[] = [{ assignedEmployees: employee.name }];
-  if (employee.zone) scope.push({ zone: employee.zone });
-
+  // Assigned to this employee, or nobody's and in their zone: a doctor the
+  // admin assigned to someone else is never listed (see doctor-access.ts).
   const query: Record<string, unknown> = {
     isActive: { $ne: false },
-    $or: scope,
+    ...racerDoctorScope(employee),
     // Only show approved doctors or doctors without approval status (for backward compatibility)
     approvalStatus: { $in: ["approved", "", null] }
   };
@@ -109,14 +110,15 @@ export async function GET(request: Request) {
     and.push(await inTaluka(EX_STATION_AREA, { trustCity: false }));
   } else if (workPlan === "outstation" && place) {
     and.push(await inTaluka(place));
-    // The admin assigned this route, so zone and doctor assignment do not limit
-    // it (doctors added from the admin panel have neither).
+    // The admin assigned this route, so zone does not limit it (doctors added
+    // from the admin panel have no zone) — but a doctor the admin assigned to
+    // another employee still stays with that employee.
     const assigned = await ExpenseRouteModel.exists({
       employeeId: employee.employeeId,
       isActive: true,
       $or: [{ toTaluka: place }, { fromTaluka: place }],
     });
-    if (assigned) delete query.$or;
+    if (assigned) Object.assign(query, racerRouteDoctorScope(employee));
   }
   if (and.length) query.$and = and;
 
@@ -155,6 +157,17 @@ export async function POST(request: Request) {
 
   if (!doc.name) {
     return NextResponse.json({ error: "Doctor name is required" }, { status: 400 });
+  }
+
+  // One doctor per mobile number, across every doctor in the system.
+  if (doc.contactNo) {
+    if (!mobileDigits(doc.contactNo)) {
+      return NextResponse.json({ error: "Enter a valid 10-digit mobile number" }, { status: 400 });
+    }
+    const existing = await doctorWithMobile(doc.contactNo as string);
+    if (existing) {
+      return NextResponse.json({ error: mobileTakenMessage(existing), field: "contactNo" }, { status: 409 });
+    }
   }
   if (!["male", "female", "other"].includes(doc.gender as string)) doc.gender = "";
 

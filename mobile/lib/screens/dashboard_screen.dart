@@ -6,6 +6,8 @@ import "../services/session_store.dart";
 import "payment_ledger_screen.dart";
 
 class DashboardScreen extends StatefulWidget {
+  /// Reloads the figures when it fires, e.g. after an admin decision.
+  final Listenable? refreshOn;
   final ApiClient apiClient;
   final Session session;
 
@@ -13,6 +15,7 @@ class DashboardScreen extends StatefulWidget {
     super.key,
     required this.apiClient,
     required this.session,
+    this.refreshOn,
   });
 
   @override
@@ -20,10 +23,10 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardStats {
-  final int totalRegistrations;
-  final int pendingApprovals;
-  final int approvedRegistrations;
+  final int availableDoctors;
   final int pendingPayments;
+  final int approvedPayments;
+  final int rejectedPayments;
   final num spentAmount;
   final int spentCount;
   final num owedAmount;
@@ -33,10 +36,10 @@ class _DashboardStats {
   final num budgetAvailable;
 
   const _DashboardStats({
-    required this.totalRegistrations,
-    required this.pendingApprovals,
-    required this.approvedRegistrations,
+    required this.availableDoctors,
     required this.pendingPayments,
+    required this.approvedPayments,
+    required this.rejectedPayments,
     required this.spentAmount,
     required this.spentCount,
     required this.owedAmount,
@@ -54,10 +57,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _future = _load();
+    widget.refreshOn?.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    widget.refreshOn?.removeListener(_refresh);
+    super.dispose();
   }
 
   Future<_DashboardStats> _load() async {
-    final registrations = await widget.apiClient.fetchRegistrations();
+    final doctors = await widget.apiClient.fetchApprovedRegistrations();
     final payments = await widget.apiClient.fetchPayments();
     final spent = payments.where((p) => p.handedOverToDoctor);
     final owed = payments.where((p) => p.owedToDoctor);
@@ -85,14 +95,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     return _DashboardStats(
-      totalRegistrations: registrations.length,
-      pendingApprovals: registrations
-          .where((r) => r.status == "pending")
-          .length,
-      approvedRegistrations: registrations
-          .where((r) => r.status == "approved")
-          .length,
+      availableDoctors: doctors.length,
       pendingPayments: payments.where((p) => p.status == "pending").length,
+      approvedPayments: payments.where((p) => p.status == "approved").length,
+      rejectedPayments: payments.where((p) => p.status == "rejected").length,
       spentAmount: spent.fold<num>(0, (sum, p) => sum + p.payableAmount),
       spentCount: spent.length,
       owedAmount: owed.fold<num>(0, (sum, p) => sum + p.payableAmount),
@@ -177,7 +183,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  "A little clarity for a productive day. Track your registrations and payments here.",
+                  "A little clarity for a productive day. Track your doctors and payments here.",
                   style: TextStyle(color: Color(0xFFCBDDE7), height: 1.6),
                 ),
               ],
@@ -186,9 +192,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 28),
           Text("Your activity", style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             "Pull down to refresh your latest updates.",
-            style: TextStyle(color: Color(0xFF5D7082), fontSize: 12),
+            style: TextStyle(color: AppTheme.muted, fontSize: 12),
           ),
           const SizedBox(height: 18),
           FutureBuilder<_DashboardStats>(
@@ -228,31 +234,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
               final budgetPercentage = stats.totalBudget > 0
                   ? (stats.budgetSpent / stats.totalBudget * 100)
                   : 0.0;
-              final budgetColor = budgetPercentage >= 90
-                  ? Colors.red
-                  : budgetPercentage >= 70
-                  ? Colors.orange
-                  : Colors.green;
+              final hasLimit = stats.totalBudget > 0;
 
               final budgetCards = [
                 _BudgetCard(
                   label: "Total Limit",
                   amount: stats.totalBudget,
                   icon: Icons.account_balance_wallet_outlined,
-                  color: Colors.blue,
+                  text: hasLimit ? null : "Not set",
+                  colors: const [Color(0xFF1E4FD8), Color(0xFF2F7BEA)], // Blue
                 ),
                 _BudgetCard(
                   label: "Spent Budget",
                   amount: stats.budgetSpent,
                   icon: Icons.trending_up,
-                  color: budgetColor,
-                  percentage: budgetPercentage,
+                  // Orange, turning red once the limit is nearly used up.
+                  colors: budgetPercentage >= 90
+                      ? const [Color(0xFF9F1239), Color(0xFFDC2647)]
+                      : const [Color(0xFFB4410B), Color(0xFFD9590F)],
+                  percentage: hasLimit ? budgetPercentage : null,
                 ),
                 _BudgetCard(
                   label: "Remaining Budget",
                   amount: stats.budgetAvailable,
                   icon: Icons.savings_outlined,
-                  color: Colors.green,
+                  text: hasLimit ? null : "No limit",
+                  colors: const [Color(0xFF0B6B4B), Color(0xFF12875D)], // Green
                 ),
               ];
 
@@ -262,7 +269,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   amount: stats.spentAmount,
                   detail: "${stats.spentCount} given to doctors",
                   icon: Icons.payments_outlined,
-                  color: AppTheme.teal,
+                  color: const Color(0xFF6D28D9), // Violet
                   onTap: () => _openLedger(LedgerKind.paid),
                 ),
                 _MoneyCard(
@@ -270,7 +277,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   amount: stats.owedAmount,
                   detail: "${stats.owedCount} still to give",
                   icon: Icons.hourglass_top,
-                  color: const Color(0xFF97600C),
+                  color: const Color(0xFFBE185D), // Pink
                   onTap: () => _openLedger(LedgerKind.pending),
                 ),
               ];
@@ -346,37 +353,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  GridView.count(
+                  GridView(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.4,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      // Tall enough on narrow phones and with larger text.
+                      mainAxisExtent:
+                          88 + MediaQuery.textScalerOf(context).scale(60),
+                    ),
                     children: [
                       _StatCard(
-                        label: "My Registrations",
-                        value: stats.totalRegistrations,
-                        icon: Icons.person_add_alt_outlined,
+                        label: "Available Doctors",
+                        value: stats.availableDoctors,
+                        icon: Icons.medical_services_outlined,
                         color: const Color(0xFF1976D2), // Blue
                       ),
                       _StatCard(
-                        label: "Pending Approvals",
-                        value: stats.pendingApprovals,
+                        label: "Pending Requests",
+                        value: stats.pendingPayments,
                         icon: Icons.hourglass_empty_outlined,
                         color: const Color(0xFFF57C00), // Orange
                       ),
                       _StatCard(
-                        label: "Approved Doctors",
-                        value: stats.approvedRegistrations,
+                        label: "Approved Requests",
+                        value: stats.approvedPayments,
                         icon: Icons.verified_outlined,
                         color: const Color(0xFF388E3C), // Green
                       ),
                       _StatCard(
-                        label: "Payment Requests",
-                        value: stats.pendingPayments,
-                        icon: Icons.request_page_outlined,
-                        color: const Color(0xFF7B1FA2), // Purple
+                        label: "Rejected Requests",
+                        value: stats.rejectedPayments,
+                        icon: Icons.cancel_outlined,
+                        color: const Color(0xFFBE3144), // Red
                       ),
                     ],
                   ),
@@ -406,6 +417,11 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      color: AppTheme.tint(color),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: color.withValues(alpha: 0.3)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -415,12 +431,17 @@ class _StatCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.08),
+                color: color.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, size: 22, color: color),
+              child: Icon(icon, size: 22, color: AppTheme.tone(color)),
             ),
-            Text("$value", style: Theme.of(context).textTheme.headlineMedium),
+            Text(
+              "$value",
+              style: Theme.of(
+                context,
+              ).textTheme.headlineMedium?.copyWith(color: AppTheme.tone(color)),
+            ),
             Text(label, style: Theme.of(context).textTheme.bodySmall),
           ],
         ),
@@ -429,70 +450,91 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-/// Budget card showing budget limit information
+/// One figure of the payment limit, on its own colour.
 class _BudgetCard extends StatelessWidget {
   final String label;
   final num amount;
+
+  /// Shown instead of [amount], e.g. when no limit has been set.
+  final String? text;
   final IconData icon;
-  final Color color;
+  final List<Color> colors;
   final double? percentage;
 
   const _BudgetCard({
     required this.label,
     required this.amount,
+    this.text,
     required this.icon,
-    required this.color,
+    required this.colors,
     this.percentage,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 20, color: color),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              formatRupees(amount),
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(label, style: theme.textTheme.titleSmall),
-            if (percentage != null) ...[
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: percentage! / 100,
-                  backgroundColor: Colors.grey.shade200,
-                  valueColor: AlwaysStoppedAnimation<Color>(color),
-                  minHeight: 6,
+    final used = percentage;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(10),
                 ),
+                child: Icon(icon, size: 20, color: Colors.white),
               ),
-              const SizedBox(height: 4),
-              Text(
-                "${percentage!.toStringAsFixed(1)}% used",
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w600,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            text ?? formatRupees(amount),
+            style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white),
+          ),
+          if (used != null) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (used / 100).clamp(0.0, 1.0),
+                backgroundColor: Colors.white.withValues(alpha: 0.3),
+                valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                minHeight: 6,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              "${used.toStringAsFixed(1)}% used",
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -520,6 +562,11 @@ class _MoneyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Card(
+      color: AppTheme.tint(color),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: color.withValues(alpha: 0.3)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -533,10 +580,10 @@ class _MoneyCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
+                      color: color.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(icon, size: 18, color: color),
+                    child: Icon(icon, size: 18, color: AppTheme.tone(color)),
                   ),
                   const Spacer(),
                   Icon(
@@ -552,6 +599,7 @@ class _MoneyCard extends StatelessWidget {
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
+                  color: AppTheme.tone(color),
                 ),
               ),
               const SizedBox(height: 4),

@@ -29,6 +29,7 @@ import {
   PaymentFormFields,
   type PaymentFormValues,
 } from "@/components/payment-form-fields";
+import { TDS_PERCENT } from "@/lib/tds";
 import type { PaymentRecord } from "@/types/payment";
 import type { ProductRecord } from "@/types/product";
 import type { RegistrationRecord } from "@/types/registration";
@@ -38,6 +39,7 @@ function toFormValues(payment: PaymentRecord): PaymentFormValues {
     doctorId: payment.doctorId ?? "",
     productId: payment.productId ?? "",
     amount: String(payment.amount ?? ""),
+    tds: payment.tdsApplicable ? "yes" : "no",
     purpose: payment.purpose ?? "",
   };
 }
@@ -249,6 +251,13 @@ export function PaymentRowActions({
               <dt className="text-muted-foreground">Amount</dt>
               <dd className="col-span-2">
                 ₹{payment.amount.toLocaleString("en-IN")}
+              </dd>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <dt className="text-muted-foreground">TDS</dt>
+              <dd className="col-span-2">
+                {payment.tdsApplicable ? `Yes (${TDS_PERCENT}%)` : "No"}
+                {payment.paidAt && payment.tdsAmount ? ` · ₹${payment.tdsAmount.toLocaleString("en-IN")} deducted` : ""}
               </dd>
             </div>
             <div className="grid grid-cols-3 gap-2">

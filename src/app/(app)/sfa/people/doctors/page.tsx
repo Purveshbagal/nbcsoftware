@@ -20,6 +20,7 @@ const columns: Column[] = [
   { key: "qualification", label: "Qualification" },
   { key: "contactNo", label: "Mobile Number" },
   { key: "hospitalName", label: "Hospital Name" },
+  { key: "assignedEmployees", label: "Assigned Employee", type: "list", secondary: true },
 ];
 
 export default async function DoctorsPage() {
@@ -132,6 +133,18 @@ export default async function DoctorsPage() {
     { key: "city", label: "City", section: "Hospital Information", uppercase: true },
     { key: "pincode", label: "Pincode", section: "Hospital Information", uppercase: true },
     { key: "clinicAddress", label: "Clinic Address", type: "textarea", wide: true, section: "Hospital Information", uppercase: true },
+
+    // Assignment: when set, only these employees see this doctor in the
+    // Racer and Survey apps (see src/lib/doctor-access.ts). Changing it moves
+    // the doctor to the new employee; the old one no longer sees it.
+    {
+      key: "assignedEmployees",
+      label: "Assigned Employee",
+      type: "multiselect",
+      options: employeeOptions,
+      wide: true,
+      section: "Assignment",
+    },
 
     // Bank Details
     { key: "bankName", label: "Bank Name (Optional)", section: "Bank Details", uppercase: true },

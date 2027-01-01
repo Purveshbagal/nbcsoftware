@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { requireEmployee } from "@/lib/labs-auth";
+import { istDateKey, requireEmployee } from "@/lib/labs-auth";
+import { dateKey } from "@/lib/visit-days";
 import { readJsonBody } from "@/lib/read-json";
 import VisitModel from "@/models/Visit";
 import SampleRequestModel from "@/models/SampleRequest";
@@ -63,6 +64,21 @@ export async function PUT(
   if (visit.status !== "open") {
     return NextResponse.json(
       { error: "Visit is not in open status" },
+      { status: 400 }
+    );
+  }
+
+  // Only on the day it was checked in to (IST).
+  const today = istDateKey(new Date());
+  const visitDay = dateKey(visit.plannedDate) || dateKey(visit.visitDate);
+  if (visitDay && visitDay !== today) {
+    return NextResponse.json(
+      {
+        error:
+          visitDay > today
+            ? `This visit is planned for ${visitDay}. You can close it only on that day.`
+            : `This visit was for ${visitDay} and can no longer be closed.`,
+      },
       { status: 400 }
     );
   }

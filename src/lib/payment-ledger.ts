@@ -1,5 +1,5 @@
 import PaymentModel from "@/models/Payment";
-import UserModel from "@/models/User";
+import EmployeeModel from "@/models/Employee";
 
 /**
  * Where an approved payment is on its way to the doctor. Only approved
@@ -117,15 +117,19 @@ export function totalsOf(payments: LedgerPayment[]): LedgerTotals {
 }
 
 /**
- * Per field user totals. Every active field user is listed, including those
+ * Per employee totals. Every employee with app access is listed, including those
  * with no payments yet, so the admin sees the whole team.
  */
 export async function summarizeByUser(
   payments: LedgerPayment[]
 ): Promise<UserLedgerSummary[]> {
-  const fieldUsers = (await UserModel.find({ role: "field", isActive: true })
-    .select("username name")
-    .lean()) as unknown as { username: string; name?: string }[];
+  const fieldUsers = await EmployeeModel.find({
+    appUsername: { $type: "string" },
+    appAccessEnabled: true,
+    isActive: { $ne: false },
+  })
+    .select("appUsername name")
+    .lean<{ appUsername: string; name?: string }[]>();
 
   const byUser = new Map<string, UserLedgerSummary>();
   const entry = (username: string, name: string) => {
@@ -137,7 +141,7 @@ export async function summarizeByUser(
     return summary;
   };
 
-  for (const user of fieldUsers) entry(user.username, user.name || user.username);
+  for (const user of fieldUsers) entry(user.appUsername, user.name || user.appUsername);
   for (const payment of payments) {
     const summary = entry(payment.user.username, payment.user.name);
     if (isPaid(payment)) {

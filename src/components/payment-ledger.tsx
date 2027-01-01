@@ -263,25 +263,36 @@ export function UserFilter({
   basePath,
   users,
   selected,
+  currentParams = {},
 }: {
   basePath: string;
   users: { username: string; name: string }[];
   selected?: string;
+  /** Other active filters to keep in the links. */
+  currentParams?: Record<string, string | undefined>;
 }) {
   if (users.length === 0) return null;
+  const hrefFor = (username?: string) => {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries({ ...currentParams, user: username })) {
+      if (value) params.set(name, value);
+    }
+    const query = params.toString();
+    return query ? `${basePath}?${query}` : basePath;
+  };
   const chip = (active: boolean) =>
     `rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
       active ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
     }`;
   return (
     <nav aria-label="Filter by user" className="flex flex-wrap gap-2">
-      <Link href={basePath} className={chip(!selected)} aria-current={!selected ? "page" : undefined}>
+      <Link href={hrefFor()} className={chip(!selected)} aria-current={!selected ? "page" : undefined}>
         All users
       </Link>
       {users.map((user) => (
         <Link
           key={user.username}
-          href={`${basePath}?user=${encodeURIComponent(user.username)}`}
+          href={hrefFor(user.username)}
           className={chip(selected === user.username)}
           aria-current={selected === user.username ? "page" : undefined}
         >

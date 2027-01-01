@@ -1,5 +1,7 @@
+import "dart:async";
 import "dart:convert";
 import "package:flutter/material.dart";
+import "package:flutter/services.dart";
 import "package:file_picker/file_picker.dart";
 import "package:image_picker/image_picker.dart";
 import "package:geolocator/geolocator.dart";
@@ -63,6 +65,7 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
 
   @override
   void dispose() {
+    _mobileDebounce?.cancel();
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -197,6 +200,85 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
             : keyboard == TextInputType.emailAddress ? null : const [UpperCaseFormatter()],
         onChanged: (v) => _values[key] = v.trim(),
         validator: required ? (v) => (v ?? "").trim().isEmpty ? "$label is required" : null : null,
+      ),
+    );
+  }
+
+  // ------------------------------------------------- mobile number (unique)
+
+  /// Set when the typed number belongs to a doctor already in the system
+  /// (added by any employee or the admin).
+  String? _mobileTaken;
+  /// The number [_mobileTaken] was checked for.
+  String? _mobileChecked;
+  bool _checkingMobile = false;
+  Timer? _mobileDebounce;
+
+  static String _mobileDigits(String v) => v.replaceAll(RegExp(r"\D"), "");
+
+  /// Asks the server whether any doctor already has [number]. Returns the
+  /// error to show, or null when the number is free (or could not be
+  /// checked: the server checks again when saving).
+  Future<String?> _checkMobile(String number) async {
+    if (_mobileChecked == number) return _mobileTaken;
+    setState(() => _checkingMobile = true);
+    try {
+      final data = await ApiClient.instance.get("/doctors/check-mobile", query: {"number": number});
+      final taken = data["exists"] == true ? str(data["error"]) : null;
+      if (mounted && _mobileDigits(_controller("contactNo").text) == number) {
+        setState(() {
+          _mobileTaken = taken;
+          _mobileChecked = number;
+        });
+      }
+      return taken;
+    } catch (_) {
+      return null;
+    } finally {
+      if (mounted) setState(() => _checkingMobile = false);
+    }
+  }
+
+  Widget _mobileField() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: _controller("contactNo"),
+        decoration: InputDecoration(
+          labelText: "Mobile Number *",
+          counterText: "",
+          errorText: _mobileTaken,
+          errorMaxLines: 3,
+          suffixIcon: _checkingMobile
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                )
+              : _mobileChecked != null && _mobileTaken == null
+                  ? const Icon(Icons.check_circle, color: Colors.green)
+                  : null,
+        ),
+        keyboardType: TextInputType.phone,
+        maxLength: 10,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+        onChanged: (v) {
+          final digits = _mobileDigits(v);
+          _values["contactNo"] = digits;
+          _mobileDebounce?.cancel();
+          setState(() {
+            _mobileTaken = null;
+            _mobileChecked = null;
+          });
+          if (digits.length == 10) {
+            _mobileDebounce = Timer(const Duration(milliseconds: 400), () => _checkMobile(digits));
+          }
+        },
+        validator: (v) {
+          final digits = _mobileDigits(v ?? "");
+          if (digits.isEmpty) return "Mobile Number is required";
+          if (digits.length != 10) return "Enter a 10-digit mobile number";
+          return _mobileTaken;
+        },
       ),
     );
   }
@@ -800,6 +882,16 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
+    // The same mobile number cannot belong to two doctors.
+    final mobile = _mobileDigits(_controller("contactNo").text);
+    final taken = await _checkMobile(mobile);
+    if (!mounted) return;
+    if (taken != null) {
+      _formKey.currentState!.validate();
+      showError(context, taken);
+      return;
+    }
+
     // Validate required dropdowns
     _values["qualification"] = _qualifications.join(", ");
     if (_qualifications.isEmpty) {
@@ -837,6 +929,16 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
       final uinId = data["item"]["uinId"] ?? "N/A";
       showMessage(context, "Doctor added successfully! UIN: $uinId\nPending admin approval.");
       Navigator.of(context).pop(data["item"] as Json);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 409) {
+        // Another doctor got this number meanwhile.
+        setState(() {
+          _mobileTaken = e.message;
+          _mobileChecked = _mobileDigits(_controller("contactNo").text);
+        });
+      }
+      showError(context, e.message);
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -879,7 +981,7 @@ class _AddDoctorEnhancedScreenState extends State<AddDoctorEnhancedScreen> {
             // Basic Info — registration number first: "Check" fills the rest.
             _registrationField(),
             _text("name", "Doctor Name", required: true, doctorName: true),
-            _text("contactNo", "Mobile Number", required: true, keyboard: TextInputType.phone),
+            _mobileField(),
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: MultiPickerField(

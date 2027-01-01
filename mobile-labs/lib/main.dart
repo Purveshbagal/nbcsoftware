@@ -15,6 +15,9 @@ import "widgets/permission_prompt.dart";
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Presentation slides are large pictures: keep more of them decoded so
+  // swiping back and forth does not decode them again (default is 100 MB).
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 256 << 20;
   // Theme, sizes and font from More → Settings, before the first frame.
   await AppSettings.instance.load();
   runApp(const NbcLabsApp());

@@ -168,15 +168,10 @@ class _VisitListScreenState extends State<VisitListScreen>
     final doctor = (visit["doctor"] ?? "").toString().isEmpty && visit["firm"] != null ? visit["firm"] : visit["doctor"];
     final doctorName = doctor is Map ? doctor["name"] ?? "Unknown Doctor" : doctor?.toString() ?? "Unknown Doctor";
     final hospitalName = doctor is Map ? doctor["hospitalName"] ?? "N/A" : visit["clinicAddress"] ?? "";
-    final plannedDate = visit["plannedDate"] != null
-        ? DateTime.parse(visit["plannedDate"])
-        : null;
-    final checkedInAt = visit["checkInAt"] != null
-        ? DateTime.parse(visit["checkInAt"])
-        : null;
-    final closedAt = visit["checkOutAt"] != null
-        ? DateTime.parse(visit["checkOutAt"])
-        : null;
+    // Shown in IST: the server sends UTC.
+    final plannedDate = visit["plannedDate"];
+    final checkedInAt = visit["checkInAt"];
+    final closedAt = visit["checkOutAt"];
 
     Color statusColor;
     String statusText;
@@ -278,19 +273,19 @@ class _VisitListScreenState extends State<VisitListScreen>
               _buildInfoRow(
                 Icons.calendar_today,
                 "Planned",
-                "${plannedDate.day}/${plannedDate.month}/${plannedDate.year}",
+                fmtDate(plannedDate),
               ),
             if (checkedInAt != null)
               _buildInfoRow(
                 Icons.login,
                 "Checked In",
-                "${checkedInAt.hour}:${checkedInAt.minute.toString().padLeft(2, '0')}",
+                fmtDateTime(checkedInAt),
               ),
             if (closedAt != null && !skipped)
               _buildInfoRow(
                 Icons.check,
                 "Closed",
-                "${closedAt.day}/${closedAt.month}/${closedAt.year} ${closedAt.hour}:${closedAt.minute.toString().padLeft(2, '0')}",
+                fmtDateTime(closedAt),
               ),
             if (visit["modeOfTransport"] != null)
               _buildInfoRow(

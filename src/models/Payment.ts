@@ -32,6 +32,8 @@ const paymentSchema = new Schema(
     },
     receiptNumber: { type: String },
     transactionRefNumber: { type: String },
+    /** Chosen on the request: deduct TDS when the payment is given. */
+    tdsApplicable: { type: Boolean },
     tdsAmount: { type: Number },
     netAmount: { type: Number },
     paidAt: { type: Date },

@@ -128,7 +128,6 @@ const teamGroups: NavGroup[] = [
     items: [
       { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
       { title: "Register List", url: "/register/list", icon: ListChecks },
-      { title: "Approval History", url: "/register/approval-history", icon: History },
     ],
   },
   {
@@ -139,6 +138,7 @@ const teamGroups: NavGroup[] = [
       { title: "Give Payment", url: "/payment/give", icon: BadgeIndianRupee },
       { title: "Pending Payments", url: "/payment/pending", icon: Hourglass },
       { title: "Paid Payments", url: "/payment/paid", icon: CircleCheckBig },
+      { title: "Doctor Expense", url: "/doctor-expense", icon: Receipt },
     ],
   },
   {
@@ -151,7 +151,7 @@ const teamGroups: NavGroup[] = [
   {
     label: "Administration",
     items: [
-      { title: "Users", url: "/users", icon: Users },
+      { title: "Limit", url: "/limit", icon: Wallet },
     ],
   },
 ];
@@ -247,7 +247,7 @@ export const WORKSPACES: Workspace[] = [
     badge: "Administration workspace",
     icon: GraduationCap,
     home: "/dashboard",
-    prefixes: ["/dashboard", "/register", "/payment", "/survey-reports", "/users", "/budget-analytics"],
+    prefixes: ["/dashboard", "/register", "/payment", "/survey-reports", "/limit", "/budget-analytics", "/doctor-expense"],
     groups: teamGroups,
   },
   {

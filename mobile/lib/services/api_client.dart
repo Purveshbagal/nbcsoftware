@@ -5,6 +5,7 @@ import "package:http/http.dart" as http;
 import "package:http_parser/http_parser.dart";
 
 import "../config.dart";
+import "../models/doctor_expense.dart";
 import "../models/payment.dart";
 import "../models/product.dart";
 import "../models/registration.dart";
@@ -116,35 +117,6 @@ class ApiClient {
     return list.map((e) => Product.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<List<Map<String, dynamic>>> fetchQualifications() async {
-    final res = await http.get(
-      Uri.parse("$apiBaseUrl/qualifications"),
-      headers: _headers,
-    );
-    final data = _decode(res);
-    return _masterRows(data["data"] ?? data["qualifications"]);
-  }
-
-  Future<List<Map<String, dynamic>>> fetchSpecialities() async {
-    final res = await http.get(
-      Uri.parse("$apiBaseUrl/specialities"),
-      headers: _headers,
-    );
-    final data = _decode(res);
-    return _masterRows(data["data"] ?? data["specialities"]);
-  }
-
-  /// Supports both deployed master-data formats: `{ name: "MBBS" }` rows
-  /// and the lighter `"MBBS"` string list used by the Labs API.
-  List<Map<String, dynamic>> _masterRows(Object? value) => (value as List? ?? const [])
-      .map((item) => item is Map<String, dynamic>
-          ? item
-          : item is Map
-              ? Map<String, dynamic>.from(item)
-              : {"name": item.toString()})
-      .where((item) => (item["name"]?.toString().trim().isNotEmpty ?? false))
-      .toList();
-
   Future<List<Map<String, dynamic>>> fetchDoctors({String? status}) async {
     var url = "$apiBaseUrl/doctors";
     if (status != null) url += "?status=$status";
@@ -158,36 +130,12 @@ class ApiClient {
         .toList();
   }
 
-  Future<Map<String, dynamic>> createDoctor(Map<String, dynamic> payload) async {
-    final res = await http.post(
-      Uri.parse("$apiBaseUrl/doctors"),
-      headers: _headers,
-      body: jsonEncode(payload),
-    );
-    final data = _decode(res);
-    return data["data"] as Map<String, dynamic>;
-  }
-
   Future<Map<String, dynamic>> fetchBudgetAnalytics({String period = "this_month"}) async {
     final res = await http.get(
       Uri.parse("$apiBaseUrl/analytics/budget?period=$period"),
       headers: _headers,
     );
     return _decode(res);
-  }
-
-  Future<Registration> createRegistration(
-    Map<String, dynamic> payload,
-  ) async {
-    final res = await http.post(
-      Uri.parse("$apiBaseUrl/registrations"),
-      headers: _headers,
-      body: jsonEncode(payload),
-    );
-    final data = _decode(res);
-    return Registration.fromJson(
-      data["registration"] as Map<String, dynamic>,
-    );
   }
 
   Future<List<Payment>> fetchPayments() async {
@@ -214,6 +162,30 @@ class ApiClient {
     );
     final data = _decode(res);
     return Payment.fromJson(data["payment"] as Map<String, dynamic>);
+  }
+
+  Future<List<DoctorExpense>> fetchDoctorExpenses() async {
+    final res = await http.get(
+      Uri.parse("$apiBaseUrl/doctor-expenses"),
+      headers: _headers,
+    );
+    final list = _decode(res)["expenses"] as List<dynamic>;
+    return list
+        .map((e) => DoctorExpense.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<DoctorExpense> createDoctorExpense(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await http.post(
+      Uri.parse("$apiBaseUrl/doctor-expenses"),
+      headers: _headers,
+      body: jsonEncode(payload),
+    );
+    return DoctorExpense.fromJson(
+      _decode(res)["expense"] as Map<String, dynamic>,
+    );
   }
 
   /// Sends an OTP to the doctor's WhatsApp number. Returns the masked number.

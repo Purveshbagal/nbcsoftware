@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { serializeRegistration } from "@/lib/serialize-registration";
 import RegistrationModel from "@/models/Registration";
@@ -9,7 +9,7 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -20,34 +20,10 @@ export async function PATCH(
   await connectToDatabase();
 
   if (body.status !== undefined) {
-    if (session.role !== "admin") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    if (body.status !== "approved" && body.status !== "rejected") {
-      return NextResponse.json({ error: "Invalid status" }, { status: 400 });
-    }
-
-    const registration = await RegistrationModel.findByIdAndUpdate(
-      id,
-      {
-        status: body.status,
-        reviewedBy: { username: session.username, name: session.name },
-        reviewedAt: new Date(),
-      },
-      { new: true }
-    ).lean();
-
-    if (!registration) {
-      return NextResponse.json(
-        { error: "Registration not found" },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json({
-      registration: serializeRegistration(registration),
-    });
+    return NextResponse.json(
+      { error: "Doctor requests are no longer approved in Survey" },
+      { status: 410 }
+    );
   }
 
   const existing = await RegistrationModel.findById(id);
@@ -114,7 +90,7 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

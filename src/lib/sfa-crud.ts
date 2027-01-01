@@ -26,6 +26,8 @@ export type CrudOptions = {
   label: string;
   /** Adjusts an incoming body before its fields are picked, e.g. to derive a value. */
   prepare?: (body: Record<string, unknown>) => Record<string, unknown>;
+  /** Runs after an update with the document as it was and as it is now. */
+  afterUpdate?: (before: Record<string, unknown>, after: Record<string, unknown>) => Promise<unknown>;
 };
 
 function coerce(kind: FieldKind, raw: unknown) {
@@ -168,12 +170,17 @@ export function itemRoutes(getModel: () => SfaModel, options: CrudOptions) {
     }
 
     await connectToDatabase();
+    const before = options.afterUpdate ? await getModel().findById(id).lean() : null;
     const item = await getModel()
       .findByIdAndUpdate(id, update, { returnDocument: "after" })
       .lean();
 
     if (!item) {
       return NextResponse.json({ error: `${options.label} not found` }, { status: 404 });
+    }
+
+    if (options.afterUpdate && before) {
+      await options.afterUpdate(before as Record<string, unknown>, item as Record<string, unknown>);
     }
 
     return NextResponse.json({ item });

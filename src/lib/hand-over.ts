@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 import type { SessionPayload } from "@/lib/auth";
 import { normalizeIndianMobile } from "@/lib/fast2sms";
+import { paymentDoctorMobile } from "@/lib/payment-doctor";
 import PaymentModel from "@/models/Payment";
-import RegistrationModel from "@/models/Registration";
 
 /**
  * Loads a payment the session may hand over to the doctor, together with the
@@ -48,16 +48,15 @@ export async function loadHandOverTarget(id: string, session: SessionPayload) {
     };
   }
 
-  const registration = await RegistrationModel.findOne({
-    doctorId: payment.doctorId,
-  });
-  const mobile = normalizeIndianMobile(registration?.mobileNumber);
+  const mobile = normalizeIndianMobile(
+    await paymentDoctorMobile(payment.doctorId)
+  );
   if (!mobile) {
     return {
       error: NextResponse.json(
         {
           error:
-            "This doctor has no valid WhatsApp mobile number in their registration",
+            "This doctor has no valid WhatsApp mobile number saved",
         },
         { status: 400 }
       ),

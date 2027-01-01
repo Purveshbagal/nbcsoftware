@@ -23,6 +23,12 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
+  // Privacy policy and account-deletion pages linked from Google Play must be
+  // reachable without signing in.
+  if (request.nextUrl.pathname.startsWith("/legal/")) {
+    return NextResponse.next();
+  }
+
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySessionToken(token) : null;
   const isLoginPage = request.nextUrl.pathname === "/login";

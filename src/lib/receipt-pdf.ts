@@ -93,7 +93,9 @@ export async function generateReceiptPdf(
   y -= 4;
 
   drawLine(
-    `( Gross Amount: Rs. ${formatAmount(input.amount)}/-, Less: TDS Rs.${formatAmount(input.tdsAmount)}/- Net Amount : Rs.${formatAmount(input.netAmount)}/-)`
+    input.tdsAmount > 0
+      ? `( Gross Amount: Rs. ${formatAmount(input.amount)}/-, Less: TDS Rs.${formatAmount(input.tdsAmount)}/- Net Amount : Rs.${formatAmount(input.netAmount)}/-)`
+      : `( Amount: Rs. ${formatAmount(input.netAmount)}/- )`
   );
   y -= 4;
 

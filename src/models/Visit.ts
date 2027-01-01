@@ -76,6 +76,11 @@ const visitSchema = new Schema(
     // Set when the visit is logged from the NBC Labs mobile app.
     employeeId: { type: Schema.Types.ObjectId, ref: "Employee" },
     geo: { lat: Number, lng: Number, accuracy: Number },
+    // Planned doctor visits: the doctor being visited and their saved location,
+    // which the employee must be within CHECK_IN_RADIUS_METERS of to check in.
+    doctorId: { type: Schema.Types.ObjectId, ref: "Doctor" },
+    targetGeo: { lat: Number, lng: Number },
+    checkInDistance: { type: Number }, // metres from targetGeo at check-in
     checkInAt: { type: Date },
     checkOutAt: { type: Date },
     source: { type: String, enum: ["web", "app"], default: "web" },

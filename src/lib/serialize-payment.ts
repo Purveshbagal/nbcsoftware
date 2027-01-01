@@ -24,6 +24,7 @@ export function serializePayment(doc: LeanPayment): PaymentRecord {
     surveyUploadedAt: doc.surveyUpload?.uploadedAt ?? null,
     receiptNumber: doc.receiptNumber ?? undefined,
     transactionRefNumber: doc.transactionRefNumber ?? undefined,
+    tdsApplicable: Boolean(doc.tdsApplicable),
     tdsAmount: doc.tdsAmount ?? undefined,
     netAmount: doc.netAmount ?? undefined,
     paidAt: doc.paidAt ?? null,

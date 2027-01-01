@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TDS_PERCENT } from "@/lib/tds";
 import type { ProductRecord } from "@/types/product";
 import type { RegistrationRecord } from "@/types/registration";
 
@@ -17,6 +18,7 @@ export type PaymentFormValues = {
   doctorId: string;
   productId: string;
   amount: string;
+  tds: string;
   purpose: string;
 };
 
@@ -24,6 +26,7 @@ export const emptyPaymentForm: PaymentFormValues = {
   doctorId: "",
   productId: "",
   amount: "",
+  tds: "no",
   purpose: "",
 };
 
@@ -32,6 +35,7 @@ export function buildPaymentPayload(form: PaymentFormValues) {
     doctorId: form.doctorId,
     productId: form.productId,
     amount: form.amount,
+    tdsApplicable: form.tds === "yes",
     purpose: form.purpose,
   };
 }
@@ -106,6 +110,19 @@ export function PaymentFormFields({
           onChange={(e) => updateField("amount", e.target.value)}
           required
         />
+      </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor={`${idPrefix}tds`}>TDS ({TDS_PERCENT}%)</Label>
+        <Select value={form.tds} onValueChange={(value) => updateField("tds", (value as string) ?? "no")}>
+          <SelectTrigger id={`${idPrefix}tds`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="yes">Yes</SelectItem>
+            <SelectItem value="no">No</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="grid gap-2">

@@ -29,6 +29,11 @@ const REPORT_GROUPS = [
         description: "Analyze doctor participation, approval rates, and payment history across products and regions.",
       },
       {
+        slug: "doctor-expense",
+        title: "Doctor Expense Report",
+        description: "Travel, hotel, fuel, food and other expenses per doctor, with every detail of each doctor.",
+      },
+      {
         slug: "product-survey-analysis",
         title: "Product Survey Analysis",
         description: "Product-wise survey responses, completion rates, and payment distributions.",

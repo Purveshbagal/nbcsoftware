@@ -67,21 +67,23 @@ export async function verifySessionToken(
   }
 }
 
+/**
+ * The administrator behind an API request. Employee (field) sessions are not
+ * accepted: the Survey routes that serve them use `getSurveySession`.
+ */
 export async function getSessionFromRequest(
   request: Request
 ): Promise<SessionPayload | null> {
   const authHeader = request.headers.get("authorization");
   if (authHeader?.startsWith("Bearer ")) {
-    const token = authHeader.slice("Bearer ".length);
-    try {
-      const { payload } = await jwtVerify(token, getSecretKey());
-      return payload as unknown as SessionPayload;
-    } catch {
-      return null;
-    }
+    return adminOnly(await verifySessionToken(authHeader.slice("Bearer ".length)));
   }
 
-  return getSession();
+  return adminOnly(await getSession());
+}
+
+function adminOnly(session: SessionPayload | null) {
+  return session?.role === "admin" ? session : null;
 }
 
 export { SESSION_COOKIE };

@@ -9,7 +9,10 @@ import "../widgets/common.dart";
 class SamplesGivenScreen extends StatefulWidget {
   final String visitId;
 
-  const SamplesGivenScreen({super.key, required this.visitId});
+  /// Samples chosen earlier, when the employee comes back to this step.
+  final List<Map<String, dynamic>> initialSamples;
+
+  const SamplesGivenScreen({super.key, required this.visitId, this.initialSamples = const []});
 
   @override
   State<SamplesGivenScreen> createState() => _SamplesGivenScreenState();
@@ -17,7 +20,9 @@ class SamplesGivenScreen extends StatefulWidget {
 
 class _SamplesGivenScreenState extends State<SamplesGivenScreen> {
   List<dynamic> _allProducts = [];
-  List<Map<String, dynamic>> _selectedSamples = [];
+  late final List<Map<String, dynamic>> _selectedSamples = [
+    for (final s in widget.initialSamples) Map<String, dynamic>.of(s),
+  ];
   Map<String, int> _balances = {};
   bool _loading = true;
 

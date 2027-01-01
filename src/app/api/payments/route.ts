@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
 import { findApprovedPaymentDoctor } from "@/lib/payment-doctor";
+import { repeatRequestError, withPaymentClaim } from "@/lib/payment-repeat";
 import { serializePayment } from "@/lib/serialize-payment";
+import { limitForUsername } from "@/lib/survey-limits";
 import PaymentModel from "@/models/Payment";
 import ProductModel from "@/models/Product";
-import UserModel from "@/models/User";
 
 export async function GET(request: Request) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -38,12 +39,12 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { doctorId, productId, amount, purpose } = await request.json();
+  const { doctorId, productId, amount, purpose, tdsApplicable } = await request.json();
 
   const parsedAmount = Number(amount);
   if (!parsedAmount || parsedAmount <= 0) {
@@ -64,10 +65,10 @@ export async function POST(request: Request) {
 
   // Registrations approved here, or Racer / Survey doctors approved by the
   // admin (the app lists both).
-  const [registration, product, user] = await Promise.all([
-    findApprovedPaymentDoctor(String(doctorId)),
+  const [registration, product, limit] = await Promise.all([
+    findApprovedPaymentDoctor(String(doctorId), session),
     ProductModel.findById(productId),
-    UserModel.findOne({ username: session.username }),
+    session.role === "field" ? limitForUsername(session.username) : null,
   ]);
 
   if (!registration) {
@@ -80,48 +81,42 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Product not found" }, { status: 400 });
   }
 
-  // Check budget limit for field users
-  if (session.role === "field" && user?.budgetLimit) {
-    const { totalLimit, spentAmount, availableAmount } = user.budgetLimit;
-
-    if (totalLimit > 0) {
-      // Get pending payment requests for this user
-      const pendingPayments = await PaymentModel.find({
-        "requestedBy.username": session.username,
-        status: "pending",
-      });
-
-      const pendingTotal = pendingPayments.reduce((sum, p) => sum + p.amount, 0);
-      const totalRequested = spentAmount + pendingTotal + parsedAmount;
-
-      if (totalRequested > totalLimit) {
-        return NextResponse.json(
-          {
-            error: `Budget limit exceeded. Total limit: ${totalLimit}, Spent: ${spentAmount}, Pending: ${pendingTotal}, Requested: ${parsedAmount}, Available: ${availableAmount - pendingTotal}`,
-          },
-          { status: 400 }
-        );
-      }
-    }
+  if (limit && limit.totalLimit > 0 && parsedAmount > limit.remaining) {
+    return NextResponse.json(
+      {
+        error: `Limit exceeded. Limit: ₹${limit.totalLimit}, Used: ₹${limit.used}, Pending: ₹${limit.pending}, Remaining: ₹${Math.max(limit.remaining, 0)}. Ask your administrator to raise it.`,
+      },
+      { status: 400 }
+    );
   }
 
-  const payment = await PaymentModel.create({
-    doctorId: registration.doctorId,
-    doctorName: registration.doctorName,
-    productId: product._id.toString(),
-    productName: product.name,
-    productComposition: product.composition,
-    amount: parsedAmount,
-    purpose,
-    status: "pending",
-    requestedBy: {
-      username: session.username,
-      name: session.name,
-    },
+  const requestedProductId = product._id.toString();
+  const saved = await withPaymentClaim(registration.doctorId, requestedProductId, async () => {
+    const error = await repeatRequestError(registration.doctorId, requestedProductId);
+    if (error) return { error };
+    const payment = await PaymentModel.create({
+      doctorId: registration.doctorId,
+      doctorName: registration.doctorName,
+      productId: requestedProductId,
+      productName: product.name,
+      productComposition: product.composition,
+      amount: parsedAmount,
+      purpose,
+      tdsApplicable: tdsApplicable === true,
+      status: "pending",
+      requestedBy: {
+        username: session.username,
+        name: session.name,
+      },
+    });
+    return { payment: serializePayment(payment.toObject()) };
   });
 
-  return NextResponse.json(
-    { payment: serializePayment(payment.toObject()) },
-    { status: 201 }
-  );
+  if (!saved) {
+    return NextResponse.json({ error: "This request is already being sent" }, { status: 409 });
+  }
+  if ("error" in saved) {
+    return NextResponse.json({ error: saved.error }, { status: 409 });
+  }
+  return NextResponse.json({ payment: saved.payment }, { status: 201 });
 }

@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { splitTds, TDS_PERCENT } from "@/lib/tds";
 import type { PaymentRecord } from "@/types/payment";
 
 export function GivePaymentDialog({
@@ -36,6 +37,7 @@ export function GivePaymentDialog({
   const [loading, setLoading] = React.useState(false);
 
   const selected = eligiblePayments.find((p) => p._id === paymentId);
+  const split = selected && splitTds(selected.amount, selected.tdsApplicable);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -126,6 +128,13 @@ export function GivePaymentDialog({
             <div className="bg-muted rounded-lg border px-3 py-2 text-sm">
               {selected ? selected.amount.toLocaleString("en-IN") : "-"}
             </div>
+            {selected && split && (
+              <p className="text-muted-foreground text-sm">
+                {selected.tdsApplicable
+                  ? `TDS ${TDS_PERCENT}%: ₹${split.tdsAmount.toLocaleString("en-IN")} · Net: ₹${split.netAmount.toLocaleString("en-IN")}`
+                  : "TDS: No. The full amount is paid."}
+              </p>
+            )}
           </div>
 
           {error && (

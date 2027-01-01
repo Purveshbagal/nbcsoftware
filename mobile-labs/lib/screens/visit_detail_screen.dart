@@ -8,7 +8,6 @@ import "../app_theme.dart";
 import "../services/api_client.dart";
 import "../widgets/common.dart";
 import "presentations_shown_screen.dart";
-import "products_promoted_screen.dart";
 import "samples_given_screen.dart";
 
 /// Visit Detail Screen
@@ -63,7 +62,41 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
         desiredAccuracy: LocationAccuracy.high,
       );
 
-      final payload = {"lat": position.latitude, "lng": position.longitude, "accuracy": position.accuracy};
+      // Checked here for an instant answer, and again on the server (which
+      // has the final say): a doctor visit opens only within
+      // [_checkInRadiusMeters] of the doctor's saved location, and never
+      // from a mock (fake GPS) location.
+      if (str(_visit?["visitType"]) != "firm") {
+        if (position.isMocked) {
+          if (mounted) _showCheckInRefused("A fake GPS (mock location) app is on. Turn it off to check in.");
+          return;
+        }
+        final targets = await _doctorLocations();
+        if (targets.isNotEmpty) {
+          final distance = targets
+              .map((t) => Geolocator.distanceBetween(position.latitude, position.longitude, t.$1, t.$2))
+              .reduce((a, b) => a < b ? a : b)
+              .round();
+          if (distance > _checkInRadiusMeters) {
+            final away = distance >= 1000 ? "${(distance / 1000).toStringAsFixed(1)} km" : "$distance m";
+            final name = str(_visit?["doctor"]).isEmpty ? "the doctor" : str(_visit?["doctor"]);
+            if (mounted) {
+              _showCheckInRefused(
+                "You are not at $name's location: you are $away away. "
+                "Go within $_checkInRadiusMeters m of the clinic to check in.",
+              );
+            }
+            return;
+          }
+        }
+      }
+
+      final payload = {
+        "lat": position.latitude,
+        "lng": position.longitude,
+        "accuracy": position.accuracy,
+        "isMocked": position.isMocked,
+      };
 
       await ApiClient.instance.put(
         "/visits/${widget.visitId}/check-in",
@@ -74,6 +107,8 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
         showMessage(context, "Checked in successfully!");
         _loadVisit(); // Refresh
       }
+    } on ApiException catch (e) {
+      if (mounted) _showCheckInRefused(e.message);
     } catch (e) {
       if (mounted) showError(context, "Check-in failed: $e");
     } finally {
@@ -81,8 +116,69 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
     }
   }
 
+  /// How close (in metres) the employee must be to the doctor to check in.
+  /// Same as CHECK_IN_RADIUS_METERS on the server.
+  static const _checkInRadiusMeters = 100;
+
+  double? _num(Object? v) => v is num ? v.toDouble() : double.tryParse("${v ?? ""}");
+
+  /// The doctor's saved location(s): the one stored on the visit when it was
+  /// planned, or else looked up by name in the directory (a doctor whose
+  /// location was added after planning). Empty when none is saved.
+  Future<List<(double, double)>> _doctorLocations() async {
+    (double, double)? point(Object? geo) {
+      if (geo is! Map) return null;
+      final lat = _num(geo["lat"]);
+      final lng = _num(geo["lng"]);
+      return lat == null || lng == null ? null : (lat, lng);
+    }
+
+    final stored = point(_visit?["targetGeo"]) ??
+        (_visit?["status"] == "planned" && _visit?["checkInAt"] == null ? point(_visit?["geo"]) : null);
+    if (stored != null) return [stored];
+
+    final name = str(_visit?["doctor"]).trim().toLowerCase();
+    if (name.isEmpty) return [];
+    try {
+      final data = await ApiClient.instance.get("/doctors", query: {"q": str(_visit?["doctor"]).trim()});
+      return [
+        for (final d in (data["items"] as List? ?? const []))
+          if (d is Map && str(d["name"]).trim().toLowerCase() == name && d["location"] is Map)
+            if (_num(d["location"]["latitude"]) case final lat?)
+              if (_num(d["location"]["longitude"]) case final lng?) (lat, lng),
+      ];
+    } catch (_) {
+      return []; // Offline: the server checks again.
+    }
+  }
+
+  void _showCheckInRefused(String message) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.wrong_location_rounded, color: Colors.redAccent, size: 28),
+        title: const Text("Cannot check in"),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("OK")),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              _getDirections();
+            },
+            icon: const Icon(Icons.directions),
+            label: const Text("Directions"),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _getDirections() async {
-    final geo = _visit?["geo"] as Map?;
+    // The doctor's saved location; older planned visits kept it in `geo`.
+    final planned = _visit?["status"] == "planned";
+    final oldGeo = _visit?["geo"];
+    final geo = (_visit?["targetGeo"] ?? (planned ? oldGeo : null)) as Map?;
     final lat = geo?["lat"];
     final lng = geo?["lng"];
     final destination = lat != null && lng != null
@@ -141,7 +237,7 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("Did you meet the doctor?"),
-        content: const Text("Choose Yes to record products and samples, or No to close with a reason."),
+        content: const Text("Choose Yes to record presentations and samples, or No to close with a reason."),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
           OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text("No")),
@@ -157,114 +253,139 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
       if (mounted) Navigator.of(context).pop(true);
       return;
     }
-    // Navigate to Products Promoted screen first
-    final productsPromoted = await Navigator.of(context).push<List<Map<String, dynamic>>>(
-      MaterialPageRoute(
-        builder: (_) => ProductsPromotedScreen(visitId: widget.visitId),
-      ),
-    );
-
-    if (productsPromoted == null) return; // User cancelled
-
-    // Navigate to Presentations screen
-    if (!mounted) return;
-    final presentationsShown = await Navigator.of(context).push<List<Map<String, dynamic>>>(
-      MaterialPageRoute(builder: (_) => PresentationsShownScreen(doctorName: str(_visit?["doctor"]))),
-    );
-
-    if (presentationsShown == null) return; // User cancelled
-
-    // Navigate to Samples Given screen
-    if (!mounted) return;
-    final samplesGiven = await Navigator.of(context).push<List<Map<String, dynamic>>>(
-      MaterialPageRoute(
-        builder: (_) => SamplesGivenScreen(visitId: widget.visitId),
-      ),
-    );
-
-    if (samplesGiven == null) return; // User cancelled
-
-    // Show close visit dialog
-    if (!mounted) return;
-    final closeDetails = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (context) {
-        String? objective;
-        var objectiveMissing = false;
-        final remarks = TextEditingController();
-        final extraInfo = TextEditingController();
-        return StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-          title: const Text("Close Visit"),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                "Products Promoted: ${productsPromoted.length}\n"
-                "Presentations Shown: ${presentationsShown.length}\n"
-                "Samples Given: ${samplesGiven.length}",
-                style: const TextStyle(fontSize: 14),
+    // Step by step: Presentations → Samples → Close. Back (the phone's Back
+    // or the dialog's Back) returns to the previous step with what was
+    // already chosen; Back on the first step returns to the visit.
+    List<Map<String, dynamic>>? presentationsShown;
+    List<Map<String, dynamic>>? samplesGiven;
+    Map<String, String>? lastDetails;
+    Map<String, String>? closeDetails;
+    var step = 0;
+    while (closeDetails == null) {
+      if (!mounted || step < 0) return;
+      switch (step) {
+        case 0:
+          final result = await Navigator.of(context).push<List<Map<String, dynamic>>>(
+            MaterialPageRoute(
+              builder: (_) => PresentationsShownScreen(
+                doctorName: str(_visit?["doctor"]),
+                initialSelected: [for (final p in presentationsShown ?? const []) str(p["presentationId"])],
               ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: objective,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: "Call objective *",
-                  border: const OutlineInputBorder(),
-                  errorText: objectiveMissing ? "Please select a call objective" : null,
-                ),
-                items: _callObjectives
-                    .map((o) => DropdownMenuItem(value: o, child: Text(o)))
-                    .toList(),
-                onChanged: (v) => setDialogState(() {
-                  objective = v;
-                  objectiveMissing = false;
-                }),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: remarks,
-                decoration: const InputDecoration(
-                  labelText: "Remarks (Optional)",
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 3,
-              ),
-              const SizedBox(height: 12),
-              TextField(controller: extraInfo, decoration: const InputDecoration(labelText: "Any important information", border: OutlineInputBorder()), maxLines: 3),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text("Cancel"),
             ),
-            ElevatedButton(
-              onPressed: () {
-                if (objective == null) {
-                  setDialogState(() => objectiveMissing = true);
-                  return;
-                }
-                Navigator.of(context).pop({"objective": objective!, "remarks": remarks.text.trim(), "extraInfo": extraInfo.text.trim()});
-              },
-              child: const Text("Close Visit"),
+          );
+          if (result == null) {
+            step--;
+          } else {
+            presentationsShown = result;
+            step++;
+          }
+        case 1:
+          final result = await Navigator.of(context).push<List<Map<String, dynamic>>>(
+            MaterialPageRoute(
+              builder: (_) => SamplesGivenScreen(visitId: widget.visitId, initialSamples: samplesGiven ?? const []),
             ),
-          ],
-          ),
-        );
-      },
-    );
-
-    if (closeDetails == null) return; // User cancelled
+          );
+          if (result == null) {
+            step--;
+          } else {
+            samplesGiven = result;
+            step++;
+          }
+        default:
+          final shown = presentationsShown ?? const [];
+          final given = samplesGiven ?? const [];
+          final details = await showDialog<Map<String, String>>(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) {
+              String? objective = lastDetails?["objective"];
+              var objectiveMissing = false;
+              final remarks = TextEditingController(text: lastDetails?["remarks"] ?? "");
+              final extraInfo = TextEditingController(text: lastDetails?["extraInfo"] ?? "");
+              return StatefulBuilder(
+                builder: (context, setDialogState) => AlertDialog(
+                title: const Text("Close Visit"),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      "Presentations Shown: ${shown.length}\n"
+                      "Samples Given: ${given.length}",
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      value: objective,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: "Call objective *",
+                        border: const OutlineInputBorder(),
+                        errorText: objectiveMissing ? "Please select a call objective" : null,
+                      ),
+                      items: _callObjectives
+                          .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                          .toList(),
+                      onChanged: (v) => setDialogState(() {
+                        objective = v;
+                        objectiveMissing = false;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: remarks,
+                      decoration: const InputDecoration(
+                        labelText: "Remarks (Optional)",
+                        border: OutlineInputBorder(),
+                      ),
+                      maxLines: 3,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(controller: extraInfo, decoration: const InputDecoration(labelText: "Any important information", border: OutlineInputBorder()), maxLines: 3),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    // Back to Samples, keeping what was typed here.
+                    onPressed: () => Navigator.of(context).pop({
+                      "back": "1",
+                      if (objective != null) "objective": objective!,
+                      "remarks": remarks.text,
+                      "extraInfo": extraInfo.text,
+                    }),
+                    child: const Text("Back"),
+                  ),
+                  ElevatedButton(
+                    onPressed: () {
+                      if (objective == null) {
+                        setDialogState(() => objectiveMissing = true);
+                        return;
+                      }
+                      Navigator.of(context).pop({"objective": objective!, "remarks": remarks.text.trim(), "extraInfo": extraInfo.text.trim()});
+                    },
+                    child: const Text("Close Visit"),
+                  ),
+                ],
+                ),
+              );
+            },
+          );
+          if (details == null || details["back"] != null) {
+            lastDetails = details ?? lastDetails;
+            step--;
+          } else {
+            closeDetails = details;
+          }
+      }
+    }
+    final presentations = presentationsShown ?? const [];
+    final samples = samplesGiven ?? const [];
 
     // Close the visit
     try {
       final payload = {
         "metDoctor": true,
-        "productsPromoted": productsPromoted,
-        "presentationsShown": presentationsShown,
-        "samplesGiven": samplesGiven,
+        "presentationsShown": presentations,
+        "samplesGiven": samples,
         "callObjective": closeDetails["objective"],
         "remarks": closeDetails["remarks"],
         "extraInfo": closeDetails["extraInfo"],
@@ -307,21 +428,25 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
     // A chemist / hospital visit has `firm` instead of `doctor`.
     final doctor = (_visit!["doctor"] ?? "").toString().isEmpty && _visit!["firm"] != null ? _visit!["firm"] : _visit!["doctor"];
     final status = _visit!["status"] ?? "planned";
-    print("DEBUG: Visit status = $status"); // Debug log
     final doctorName = doctor is Map ? doctor["name"]?.toString() ?? "Unknown Doctor" : doctor?.toString() ?? "Unknown Doctor";
     final hospitalName = doctor is Map ? doctor["hospitalName"]?.toString() ?? "" : _visit!["clinicAddress"]?.toString() ?? "";
-    final plannedDate = _visit!["plannedDate"] != null
-        ? DateTime.parse(_visit!["plannedDate"])
-        : null;
-    final checkedInAt = _visit!["checkedInAt"] != null
-        ? DateTime.parse(_visit!["checkedInAt"])
-        : null;
+    // Shown in IST: the server sends UTC.
+    final plannedDate = _visit!["plannedDate"];
+    final checkedInAt = _visit!["checkInAt"];
+    final closedAt = _visit!["checkOutAt"];
+    // I Am Here and Close only on the visit's own day (IST): a visit planned
+    // for tomorrow waits for tomorrow.
+    final visitDay = str(plannedDate).isNotEmpty ? str(plannedDate) : str(_visit!["visitDate"]);
+    final day = visitDay.length >= 10 ? visitDay.substring(0, 10) : visitDay;
+    final today = todayIst();
+    final isToday = day.isEmpty || day == today;
+    final isFuture = day.isNotEmpty && day.compareTo(today) > 0;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text("Visit Details"),
         actions: [
-          if (status == "open")
+          if (status == "open" && isToday)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: FilledButton.icon(
@@ -365,13 +490,19 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
                     _buildInfoRow(
                       Icons.calendar_today,
                       "Planned Date",
-                      "${plannedDate.day}/${plannedDate.month}/${plannedDate.year}",
+                      fmtDate(plannedDate),
                     ),
                   if (checkedInAt != null)
                     _buildInfoRow(
                       Icons.login,
                       "Checked In",
-                      "${checkedInAt.hour}:${checkedInAt.minute.toString().padLeft(2, '0')}",
+                      fmtDateTime(checkedInAt),
+                    ),
+                  if (closedAt != null)
+                    _buildInfoRow(
+                      Icons.check,
+                      "Closed",
+                      fmtDateTime(closedAt),
                     ),
                   if (_visit!["modeOfTransport"] != null)
                     _buildInfoRow(
@@ -393,8 +524,26 @@ class _VisitDetailScreenState extends State<VisitDetailScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Check-in Button (if planned)
-          if (status == "planned")
+          // Check-in Button (if planned, on its day)
+          if ((status == "planned" || status == "open") && !isToday)
+            Card(
+              color: Colors.orange.shade50,
+              child: ListTile(
+                leading: const Icon(Icons.event, color: Colors.orange),
+                title: Text(
+                  isFuture
+                      ? "Planned for ${fmtDate(day)}"
+                      : "This visit was for ${fmtDate(day)}",
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  isFuture
+                      ? "I Am Here and Close Visit open on that day."
+                      : "It can no longer be checked in to or closed.",
+                ),
+              ),
+            ),
+          if (status == "planned" && isToday)
             ElevatedButton.icon(
               onPressed: _checkingIn ? null : _checkIn,
               icon: _checkingIn

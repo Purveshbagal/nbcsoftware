@@ -5,7 +5,10 @@ import { isValidObjectId } from "mongoose";
 import { connectToDatabase } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/read-json";
 import { requireAdmin } from "@/lib/sfa-crud";
+import DoctorModel from "@/models/Doctor";
+import DoctorExpenseModel from "@/models/DoctorExpense";
 import EmployeeModel from "@/models/Employee";
+import PaymentModel from "@/models/Payment";
 
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,40}$/;
 
@@ -41,6 +44,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Employee not found" }, { status: 404 });
   }
 
+  const previousUsername = employee.appUsername;
   if ("username" in body) {
     const username = String(body.username ?? "").toLowerCase().trim();
     if (!USERNAME_PATTERN.test(username)) {
@@ -79,6 +83,17 @@ export async function PATCH(
   }
 
   await employee.save();
+
+  // Doctors and payments belong to the employee through their login ID, so a
+  // changed ID has to be carried over or they would lose sight of them.
+  if (previousUsername && employee.appUsername && previousUsername !== employee.appUsername) {
+    const username = employee.appUsername;
+    await Promise.all([
+      DoctorModel.updateMany({ "createdBy.username": previousUsername }, { "createdBy.username": username }),
+      PaymentModel.updateMany({ "requestedBy.username": previousUsername }, { "requestedBy.username": username }),
+      DoctorExpenseModel.updateMany({ "requestedBy.username": previousUsername }, { "requestedBy.username": username }),
+    ]);
+  }
 
   return NextResponse.json({
     item: {

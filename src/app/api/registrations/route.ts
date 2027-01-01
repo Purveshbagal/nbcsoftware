@@ -1,15 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSurveySession } from "@/lib/survey-auth";
 import { connectToDatabase } from "@/lib/mongodb";
+import { listApprovedAppDoctors } from "@/lib/payment-doctor";
 import { serializeRegistration } from "@/lib/serialize-registration";
-import { getNextSequence } from "@/models/Counter";
-import DoctorModel from "@/models/Doctor";
 import RegistrationModel from "@/models/Registration";
-import { generateDoctorUinId } from "@/utils/doctorUinGenerator";
 
 export async function GET(request: Request) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -24,6 +22,11 @@ export async function GET(request: Request) {
     query["requestedBy.username"] = session.username;
   }
 
+  // An employee's doctors are the ones they added in the Racer app.
+  if (session.role !== "admin" && status === "approved") {
+    return NextResponse.json({ registrations: await listApprovedAppDoctors(session) });
+  }
+
   const registrations = await RegistrationModel.find(query)
     .sort({ createdAt: -1 })
     .lean();
@@ -33,36 +36,7 @@ export async function GET(request: Request) {
   // If fetching approved registrations, also include approved doctors from DoctorModel
   // (doctors added via mobile-labs/racer app)
   if (status === "approved") {
-    const approvedDoctors = await DoctorModel.find({
-      approvalStatus: "approved",
-      isActive: { $ne: false },
-      source: { $in: ["racer", "survey"] },
-    })
-      .select("uinId name hospitalName hospitalAddress contactNo email qualification")
-      .sort({ name: 1 })
-      .lean();
-
-    // Convert Doctor records to Registration format
-    const doctorRegistrations = approvedDoctors.map((doc: any) => ({
-      _id: doc._id.toString(),
-      doctorId: doc.uinId || "",
-      doctorName: doc.name || "",
-      doctorAddress: "",
-      doctorQualification: doc.qualification || "",
-      registrationNumber: "",
-      mobileNumber: doc.contactNo || "",
-      hospitalName: doc.hospitalName || "",
-      hospitalAddress: doc.hospitalAddress || "",
-      doctorPanNumber: "",
-      bankDetails: {
-        bankName: "",
-        accountNumber: "",
-        ifscCode: "",
-        branchName: "",
-      },
-      status: "approved" as const,
-      createdAt: doc.createdAt || new Date().toISOString(),
-    }));
+    const doctorRegistrations = await listApprovedAppDoctors();
 
     // Merge both lists, avoiding duplicates by doctorId
     const existingDoctorIds = new Set(allRegistrations.map((r) => r.doctorId));
@@ -75,62 +49,21 @@ export async function GET(request: Request) {
   });
 }
 
+/**
+ * Doctors are no longer added from the Survey app: they come from the Racer
+ * app. Kept so app versions still in use show why, instead of a bare failure.
+ */
 export async function POST(request: Request) {
-  const session = await getSessionFromRequest(request);
+  const session = await getSurveySession(request);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const {
-    doctorName,
-    doctorAddress,
-    doctorQualification,
-    registrationNumber,
-    mobileNumber,
-    hospitalName,
-    hospitalAddress,
-    doctorPanNumber,
-    bankDetails,
-  } = await request.json();
-
-  if (!doctorName || !registrationNumber) {
-    return NextResponse.json(
-      { error: "Doctor name and registration number are required" },
-      { status: 400 }
-    );
-  }
-
-  await connectToDatabase();
-
-  // Generate unified doctor UIN that checks across ALL doctor records (Doctor model + Registration model)
-  // This ensures no duplicate IDs between mobile labs and survey apps
-  const doctorId = await generateDoctorUinId({ source: "survey" });
-
-  const registration = await RegistrationModel.create({
-    doctorId,
-    doctorName,
-    doctorAddress,
-    doctorQualification,
-    registrationNumber,
-    mobileNumber,
-    hospitalName,
-    hospitalAddress,
-    doctorPanNumber,
-    bankDetails: {
-      bankName: bankDetails?.bankName,
-      accountNumber: bankDetails?.accountNumber,
-      ifscCode: bankDetails?.ifscCode,
-      branchName: bankDetails?.branchName,
-    },
-    status: "pending",
-    requestedBy: {
-      username: session.username,
-      name: session.name,
-    },
-  });
-
   return NextResponse.json(
-    { registration: serializeRegistration(registration.toObject()) },
-    { status: 201 }
+    {
+      error:
+        "Doctors are now added in the Racer app. Select a doctor from the list and send a payment request.",
+    },
+    { status: 410 }
   );
 }
